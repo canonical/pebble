@@ -107,10 +107,11 @@ func (s *parseSuite) TestParseClockSpanSplit(c *C) {
 		{"8:00-10:00/30s", 30 * time.Second},
 		{"8:00-10:00/15m", 15 * time.Minute},
 		{"8:00-10:00/1h", time.Hour},
-		{"8:00-10:00/7", 1028 * time.Second}, // Truncated to whole seconds.
-		{"8:00-8:01/99999", time.Second},     // At least one second.
-		{"23:00-1:00/4", 30 * time.Minute},   // Crossing midnight.
-		{"0:00-0:00/24", time.Hour},          // Whole day.
+		{"8:00-10:00/7", 1029 * time.Second}, // Ceiling round so N parts fit without extra triggers.
+		{"0:00-24:00/7", 12343 * time.Second},
+		{"8:00-8:01/99999", time.Second},   // At least one second.
+		{"23:00-1:00/4", 30 * time.Minute}, // Crossing midnight.
+		{"0:00-0:00/24", time.Hour},        // Whole day.
 	} {
 		sched, err := Parse(test.text)
 		c.Assert(err, IsNil, Commentf("schedule %q", test.text))

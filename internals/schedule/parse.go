@@ -351,6 +351,10 @@ func parseSplit(s string, span time.Duration) (time.Duration, error) {
 		return time.Duration(n) * time.Hour, nil
 	}
 	// Whole seconds, like the original implementation.
-	period := (span / time.Duration(n)).Truncate(time.Second)
-	return max(period, time.Second), nil
+	// We round up in seconds when span is not an exact multiple of n seconds,
+	// so that triggers happen at most n times and never fit an extra n+1-th
+	// trigger before span end.
+	sec := int(span / time.Second)
+	periodSeconds := (sec + n - 1) / n
+	return max(time.Duration(periodSeconds)*time.Second, time.Second), nil
 }

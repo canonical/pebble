@@ -788,3 +788,30 @@ func (s *scheduleSuite) TestNextSplitSequence(c *C) {
 		"2020-01-11 08:00",
 	})
 }
+
+func (s *scheduleSuite) TestNextSplitUnevenSpan(c *C) {
+	// 0:00-24:00/7: 86400s / 7 = 12342.857s -> rounded up to 12343s.
+	// Triggers at k * 12343s for k = 0..6 (7 triggers total), never an 8th trigger at 86394s.
+	sched, err := Parse("0:00-24:00/7")
+	c.Assert(err, IsNil)
+
+	// Start last at the end of the previous day so the first trigger is 00:00:00.
+	last := time.Date(2020, 1, 9, 23, 59, 59, 0, time.UTC)
+	var events []string
+	for range 8 {
+		next, err := sched.Next(last, last)
+		c.Assert(err, IsNil)
+		events = append(events, next.Format("2006-01-02 15:04:05"))
+		last = next
+	}
+	c.Check(events, DeepEquals, []string{
+		"2020-01-10 00:00:00",
+		"2020-01-10 03:25:43",
+		"2020-01-10 06:51:26",
+		"2020-01-10 10:17:09",
+		"2020-01-10 13:42:52",
+		"2020-01-10 17:08:35",
+		"2020-01-10 20:34:18",
+		"2020-01-11 00:00:00", // Next day, exactly 7 triggers on Jan 10
+	})
+}
