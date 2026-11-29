@@ -1332,6 +1332,74 @@ func (s *ManagerSuite) TestWaitForSuccessCanceled(c *C) {
 	}
 }
 
+// addWaitCheck adds a disabled check named "chk1" with the given period, so
+// that only WaitForSuccess runs it.
+func (s *ManagerSuite) addWaitCheck(c *C, period time.Duration) {
+	layer := &plan.Layer{
+		Checks: map[string]*plan.Check{
+			"chk1": {
+				Name:      "chk1",
+				Override:  "replace",
+				Startup:   plan.CheckStartupDisabled,
+				Period:    plan.OptionalDuration{Value: period, IsSet: true},
+				Threshold: 3,
+				Exec:      &plan.ExecCheck{Command: "echo chk1"}, // replaced by FakeNewChecker
+			},
+		},
+	}
+	err := s.planMgr.AppendLayer(layer, false)
+	c.Assert(err, IsNil)
+	s.manager.PlanChanged(s.planMgr.Plan())
+}
+
+func (s *ManagerSuite) TestWaitForSuccessAlreadyCanceled(c *C) {
+	s.addWaitCheck(c, time.Second)
+
+	var calls atomic.Int32
+	restore := checkstate.FakeNewChecker(func(ctx context.Context) error {
+		calls.Add(1)
+		return nil
+	})
+	defer restore()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := s.manager.WaitForSuccess(ctx, "chk1")
+
+	// The check must not run (and so cannot report success) once the
+	// wait has been canceled.
+	c.Assert(err, Equals, context.Canceled)
+	c.Assert(calls.Load(), Equals, int32(0))
+}
+
+func (s *ManagerSuite) TestWaitForSuccessNoRunAfterCancel(c *C) {
+	// With a 1ns period, the retry timer has already expired by the time
+	// WaitForSuccess reaches its select, so it is ready at the same time
+	// as ctx.Done(). Go picks between ready cases at random, so without a
+	// ctx check at the top of the loop, about half of the iterations
+	// below would run the check a second time.
+	s.addWaitCheck(c, time.Nanosecond)
+
+	for i := 0; i < 100; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		var calls atomic.Int32
+		restore := checkstate.FakeNewChecker(func(context.Context) error {
+			calls.Add(1)
+			// Cancel the wait while the check is running, and fail with
+			// an error that isn't a cancellation, so that WaitForSuccess
+			// reaches the retry select instead of returning early.
+			cancel()
+			return errors.New("check failed")
+		})
+		err := s.manager.WaitForSuccess(ctx, "chk1")
+		restore()
+		cancel()
+
+		c.Assert(err, Equals, context.Canceled, Commentf("iteration %d", i))
+		c.Assert(calls.Load(), Equals, int32(1), Commentf("iteration %d", i))
+	}
+}
+
 func (s *ManagerSuite) TestWaitForSuccessNotFound(c *C) {
 	err := s.manager.WaitForSuccess(context.Background(), "missing")
 	c.Assert(err, ErrorMatches, "cannot find checks in plan: missing")

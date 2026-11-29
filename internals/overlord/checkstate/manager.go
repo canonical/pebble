@@ -255,8 +255,9 @@ func checkType(config *plan.Check) string {
 }
 
 // newChecker creates a new checker of the configured type. Assumes
-// mergeServiceContext has already been called.
-func newChecker(config *plan.Check) checker {
+// mergeServiceContext has already been called. It is a variable so that
+// tests can replace it.
+var newChecker = func(config *plan.Check) checker {
 	switch {
 	case config.HTTP != nil:
 		return &httpChecker{
@@ -698,6 +699,9 @@ func (m *CheckManager) RefreshCheck(ctx context.Context, check *plan.Check) (*Ch
 // before each run, so plan updates take effect on the next run.
 func (m *CheckManager) WaitForSuccess(ctx context.Context, name string) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		currentPlan := m.planMgr.Plan()
 		checkConfig, ok := currentPlan.Checks[name]
 		// This should only happen if a latch check is removed from the
@@ -711,6 +715,8 @@ func (m *CheckManager) WaitForSuccess(ctx context.Context, name string) error {
 			return nil
 		}
 
+		// Don't log cancellation errors caused by canceling
+		// the outer latch context.
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			return ctx.Err()
 		}
