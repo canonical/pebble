@@ -343,6 +343,67 @@ func (s *S) TestLatchStaleSuccessIgnored(c *C) {
 	c.Check(s.serviceByName(c, "latch1").Latching, Equals, false)
 }
 
+func (s *S) TestStopWaitsForEarlierLatchWaiters(c *C) {
+	s.newServiceManager(c)
+	w := s.newFakeCheckWaiters()
+	s.planAddLayer(c, `
+services:
+    latch1:
+        override: replace
+        command: sleep 10
+        on-check-success:
+            chk1: latch
+checks:
+    chk1:
+        override: replace
+        startup: disabled
+        exec:
+            command: "true"
+`)
+	s.planChanged(c)
+
+	// Start the service, then stop it while it's latching.
+	// Stopping kills the first run's latch tomb and cancels its
+	// waiter, but the fake waiter does not return on
+	// cancellation, so its goroutine is still running.
+	chg1 := s.startServicesNoWait(c, [][]string{{"latch1"}})
+	oldWait := w.next(c, 1)[0]
+	s.stopServices(c, [][]string{{"latch1"}})
+	waitChangeReady(c, s.runner, chg1, "Start test")
+	waiterCanceled(c, oldWait)
+
+	// Start the service again. The second run's latch tomb
+	// replaces the first in serviceData.latchTomb.
+	s.startServicesNoWait(c, [][]string{{"latch1"}})
+	newWait := w.next(c, 1)[0]
+
+	stopped := make(chan struct{})
+	go func() {
+		s.manager.Stop()
+		close(stopped)
+	}()
+
+	// Stop cancels the second run's wait.
+	waiterCanceled(c, newWait)
+
+	// Once the second run has exited, Stop must
+	// still be waiting for the first.
+	newWait.result <- context.Canceled
+	select {
+	case <-stopped:
+		c.Fatalf("Stop returned before the earlier latch run exited")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Stop returns once the first run has exited too.
+	oldWait.result <- context.Canceled
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		c.Fatalf("timed out waiting for Stop to return")
+	}
+}
+
 func (s *S) TestLatchCheckWaitError(c *C) {
 	s.newServiceManager(c)
 	w := s.newFakeCheckWaiters()
