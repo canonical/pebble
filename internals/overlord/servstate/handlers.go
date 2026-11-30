@@ -577,13 +577,10 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 
 	switch s.state {
 	case stateStarting:
-		var latchChecks map[string]struct{}
+		var latchChecks []string
 		for c, a := range s.config.OnCheckSuccess {
 			if a == plan.ActionLatch {
-				if latchChecks == nil {
-					latchChecks = make(map[string]struct{})
-				}
-				latchChecks[c] = struct{}{}
+				latchChecks = append(latchChecks, c)
 			}
 		}
 
@@ -612,7 +609,7 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 
 		s.transition(stateLatching)
 		logger.Noticef("Service %q latching, waiting for checks: %s",
-			s.config.Name, strings.Join(slices.Sorted(maps.Keys(latchChecks)), ", "))
+			s.config.Name, strings.Join(slices.Sorted(slices.Values(latchChecks)), ", "))
 
 		// Each check is waited for in its own goroutine. Because the
 		// waits only start now, every check run that can latch the
@@ -643,9 +640,9 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 // latchTomb, keeping the tomb alive while the latch check goroutines
 // are registered, so that the tomb cannot become dead before all of the
 // checks have been added.
-func (s *serviceData) latch(ctx context.Context, latchTomb *tomb.Tomb, checks map[string]struct{}) {
+func (s *serviceData) latch(ctx context.Context, latchTomb *tomb.Tomb, checks []string) {
 	results := make(chan bool)
-	for check := range checks {
+	for _, check := range checks {
 		latchTomb.Go(func() error {
 			select {
 			case results <- s.waitLatchCheck(ctx, s.manager.checkWaiter, check):
