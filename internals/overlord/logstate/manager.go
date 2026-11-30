@@ -108,7 +108,7 @@ func (m *LogManager) ServiceStarted(service *plan.Service, buffer *servicelog.Ri
 
 	m.buffers[service.Name] = buffer
 	for _, gatherer := range m.gatherers {
-		target := m.plan.LogTargets[gatherer.targetName]
+		target := m.plan.LogTargets[gatherer.target.Name]
 		if !service.LogsTo(target) {
 			continue
 		}

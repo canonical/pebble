@@ -63,10 +63,8 @@ const (
 type logGatherer struct {
 	*logGathererOptions
 
-	targetName string
-	// The target type and location the client was created with
-	targetType     plan.LogTargetType
-	targetLocation string
+	// A copy of the log target the client was created with
+	target *plan.LogTarget
 	// tomb for the main loop
 	tomb tomb.Tomb
 
@@ -113,13 +111,11 @@ func newLogGathererInternal(target *plan.LogTarget, options *logGathererOptions)
 	g := &logGatherer{
 		logGathererOptions: options,
 
-		targetName:     target.Name,
-		targetType:     target.Type,
-		targetLocation: target.Location,
-		client:         client,
-		setLabels:      make(chan svcWithLabels),
-		entryCh:        make(chan servicelog.Entry),
-		pullers:        newPullerGroup(target.Name),
+		target:    target.Copy(),
+		client:    client,
+		setLabels: make(chan svcWithLabels),
+		entryCh:   make(chan servicelog.Entry),
+		pullers:   newPullerGroup(target.Name),
 	}
 	g.clientCtx, g.clientCancel = context.WithCancel(context.Background())
 	g.tomb.Go(g.loop)
@@ -149,15 +145,16 @@ func fillDefaultOptions(options *logGathererOptions) *logGathererOptions {
 
 // clientChanged reports whether the given target needs a different client
 // from the one this gatherer was created with. Labels and services aren't
-// included, as PlanChanged applies those to the existing client.
+// included, as PlanChanged applies those to the existing client, and a new
+// gatherer would send the service log buffers again.
 func (g *logGatherer) clientChanged(target *plan.LogTarget) bool {
-	return target.Type != g.targetType || target.Location != g.targetLocation
+	return target.Type != g.target.Type || target.Location != g.target.Location
 }
 
 // PlanChanged is called by the LogManager when the plan is changed, if this
 // gatherer's target exists in the new plan.
 func (g *logGatherer) PlanChanged(pl *plan.Plan, buffers map[string]*servicelog.RingBuffer) {
-	target := pl.LogTargets[g.targetName]
+	target := pl.LogTargets[g.target.Name]
 
 	// Remove old pullers
 	for _, svcName := range g.pullers.Services() {
@@ -235,7 +232,7 @@ func (g *logGatherer) loop() error {
 		flushTimer.Stop()
 		err := g.client.Flush(ctx)
 		if err != nil {
-			logger.Noticef("Cannot flush logs to target %q: %v", g.targetName, err)
+			logger.Noticef("Cannot flush logs to target %q: %v", g.target.Name, err)
 		}
 		numWritten = 0
 	}
@@ -258,7 +255,7 @@ mainLoop:
 		case entry := <-g.entryCh:
 			err := g.client.Add(entry)
 			if err != nil {
-				logger.Noticef("Cannot write logs to target %q: %v", g.targetName, err)
+				logger.Noticef("Cannot write logs to target %q: %v", g.target.Name, err)
 				continue
 			}
 			numWritten++
@@ -297,7 +294,7 @@ func (g *logGatherer) Stop() {
 	// Wait up to timeoutPullers for the pullers to pull the final logs from the
 	// iterator and send to the main loop.
 	time.AfterFunc(timeoutPullers, func() {
-		logger.Debugf("gatherer %q: force killing log pullers", g.targetName)
+		logger.Debugf("gatherer %q: force killing log pullers", g.target.Name)
 		g.pullers.KillAll()
 	})
 
@@ -307,9 +304,9 @@ func (g *logGatherer) Stop() {
 	g.pullers.tomb.Kill(nil)
 	select {
 	case <-g.pullers.Done():
-		logger.Debugf("gatherer %q: pullers have finished", g.targetName)
+		logger.Debugf("gatherer %q: pullers have finished", g.target.Name)
 	case <-time.After(timeoutMainLoop):
-		logger.Debugf("gatherer %q: force killing main loop", g.targetName)
+		logger.Debugf("gatherer %q: force killing main loop", g.target.Name)
 	}
 
 	g.tomb.Kill(nil)
