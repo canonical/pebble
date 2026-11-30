@@ -1134,8 +1134,10 @@ The "Current" column shows the current status of the service, and can be one of 
 * `backoff`: in a [backoff-restart loop](service-auto-restart.md)
 * `error`: in an error state
 
-The "Notes" column displays comma-separated flags or notes about the service status (or `-` if none). For example, `outdated` indicates that the service was started with an older plan and its configuration has changed since it was started. The `latching` note indicates that the service is waiting for its [latch checks](#latch-checks) to succeed before it transitions to running.
+The "Notes" column displays comma-separated flags or notes about the service status (or `-` if none):
 
+* `outdated`: the service's configuration has changed since it was started with an older plan
+* `latching`: the service is waiting for its [latch checks](#latch-checks) to succeed before it transitions to running
 
 (reference_pebble_signal_command)=
 ## signal
