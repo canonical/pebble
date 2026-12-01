@@ -14,7 +14,7 @@ In `restart` mode, the first time a service exits, Pebble waits the `backoff-del
 
 The `backoff-limit` value is also used as a "backoff reset" time. If the service stays running after a restart for `backoff-limit` seconds, the backoff process is reset and the delay reverts to `backoff-delay`.
 
-When a service is started by a start or restart change, Pebble waits for its 1-second startup delay and then its [latch checks](#latch-checks) (its `on-check-success` map, if any) before considering it running. If the service exits before it reaches running, its backoff restarts go through the startup delay and latch checks again. Once the service has reached running, later backoff restarts go straight to "running" without waiting for the startup delay or latch checks again, until the service is next started by a start or restart change.
+When a start or restart change starts a service, Pebble waits for the 1-second startup delay to pass and for any [latch checks](#latch-checks) in the service's `on-check-success` map to succeed. Only then does it consider the service running. If the service exits before that point, each backoff restart repeats the startup delay and the latch checks.  After the service has reached running, later backoff restarts mark it as "running" straight away, without the delay or the checks. This lasts until the next start or restart change starts the service.
 
 If a service exits while it is still waiting for its latch checks, this is treated the same as exiting during the 1-second startup delay: the service's `on-success` or `on-failure` action applies, and with the default `restart` action, the service enters the backoff loop.
 
