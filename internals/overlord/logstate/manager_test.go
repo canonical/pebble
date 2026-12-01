@@ -16,6 +16,7 @@ package logstate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -354,12 +355,19 @@ func (s *managerSuite) TestPlanChangeTargetClient(c *C) {
 		return received[key]
 	}
 
+	// Creating a client for the flaky location fails the first time only.
+	flakyFailed := false
+
 	m := NewLogManager()
 	defer m.Stop()
 	m.newGatherer = func(t *plan.LogTarget) (*logGatherer, error) {
 		return newLogGathererInternal(t, &logGathererOptions{
 			bufferTimeout: 1 * time.Millisecond,
 			newClient: func(t *plan.LogTarget) (logClient, error) {
+				if t.Location == "https://flaky:3100" && !flakyFailed {
+					flakyFailed = true
+					return nil, errors.New("cannot create client")
+				}
 				return &testClient{bufferSize: 5, sendCh: receivedFor(t.Type, t.Location)}, nil
 			},
 		})
@@ -407,17 +415,16 @@ func (s *managerSuite) TestPlanChangeTargetClient(c *C) {
 	svc1.writeLog("log line #2")
 	waitLogs(plan.LokiTarget, "http://old:3100", []string{"log line #2"})
 
-	// Changing the location needs a new client. Like a newly added target, the
-	// new gatherer starts reading from the tail of the service's log buffer.
+	// Changing the location swaps the client inside the same gatherer, which
+	// keeps its position in the service's logs, so only new logs are sent.
 	m.PlanChanged(planWith(&plan.LogTarget{
 		Type:     plan.LokiTarget,
 		Location: "https://new:3100",
 		Services: []string{"all"},
 	}))
+	c.Assert(m.gatherers["tgt1"] == gatherer, Equals, true)
 	svc1.writeLog("log line #3")
-	waitLogs(plan.LokiTarget, "https://new:3100", []string{"log line #1", "log line #2", "log line #3"})
-	c.Assert(m.gatherers["tgt1"] != gatherer, Equals, true)
-	gatherer = m.gatherers["tgt1"]
+	waitLogs(plan.LokiTarget, "https://new:3100", []string{"log line #3"})
 
 	// So does changing the type.
 	m.PlanChanged(planWith(&plan.LogTarget{
@@ -425,7 +432,36 @@ func (s *managerSuite) TestPlanChangeTargetClient(c *C) {
 		Location: "https://new:3100",
 		Services: []string{"all"},
 	}))
+	c.Assert(m.gatherers["tgt1"] == gatherer, Equals, true)
 	svc1.writeLog("log line #4")
-	waitLogs(plan.OpenTelemetryTarget, "https://new:3100", []string{"log line #1", "log line #2", "log line #3", "log line #4"})
-	c.Assert(m.gatherers["tgt1"] != gatherer, Equals, true)
+	waitLogs(plan.OpenTelemetryTarget, "https://new:3100", []string{"log line #4"})
+
+	// If the new client can't be created, the old one keeps sending, and the
+	// next plan change tries again.
+	flaky := &plan.LogTarget{
+		Type:     plan.OpenTelemetryTarget,
+		Location: "https://flaky:3100",
+		Services: []string{"all"},
+	}
+	m.PlanChanged(planWith(flaky))
+	svc1.writeLog("log line #5")
+	waitLogs(plan.OpenTelemetryTarget, "https://new:3100", []string{"log line #5"})
+	m.PlanChanged(planWith(flaky))
+	c.Assert(m.gatherers["tgt1"] == gatherer, Equals, true)
+	svc1.writeLog("log line #6")
+	waitLogs(plan.OpenTelemetryTarget, "https://flaky:3100", []string{"log line #6"})
+
+	// Nothing more was sent to any client.
+	time.Sleep(50 * time.Millisecond)
+	for _, key := range [][2]string{
+		{string(plan.LokiTarget), "http://old:3100"},
+		{string(plan.LokiTarget), "https://new:3100"},
+		{string(plan.OpenTelemetryTarget), "https://new:3100"},
+	} {
+		select {
+		case batch := <-receivedFor(plan.LogTargetType(key[0]), key[1]):
+			c.Fatalf("unexpected logs sent to %s %s: %v", key[0], key[1], batch)
+		default:
+		}
+	}
 }
