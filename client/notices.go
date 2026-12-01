@@ -282,28 +282,19 @@ func jsonNoticesToNotices(jns []*jsonNotice) ([]*Notice, error) {
 
 func jsonNoticeToNotice(jn *jsonNotice) (*Notice, error) {
 	n := &jn.Notice
-	var err error
-	n.ExpireAfter, err = parseNoticeDuration("expire-after", jn.ExpireAfter)
-	if err != nil {
-		return nil, err
+	if jn.ExpireAfter != "" {
+		d, err := time.ParseDuration(jn.ExpireAfter)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse notice expire-after %q: %w", jn.ExpireAfter, err)
+		}
+		n.ExpireAfter = d
 	}
-	n.RepeatAfter, err = parseNoticeDuration("repeat-after", jn.RepeatAfter)
-	if err != nil {
-		return nil, err
+	if jn.RepeatAfter != "" {
+		d, err := time.ParseDuration(jn.RepeatAfter)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse notice repeat-after %q: %w", jn.RepeatAfter, err)
+		}
+		n.RepeatAfter = d
 	}
 	return n, nil
-}
-
-// parseNoticeDuration parses a notice duration field such as "repeat-after"
-// or "expire-after". An empty string means the field wasn't set, which is
-// not an error.
-func parseNoticeDuration(field, s string) (time.Duration, error) {
-	if s == "" {
-		return 0, nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, fmt.Errorf("cannot parse notice %s %q: %w", field, s, err)
-	}
-	return d, nil
 }
