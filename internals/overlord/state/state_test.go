@@ -632,7 +632,7 @@ func (ss *stateSuite) TestReadStateOmittedFields(c *C) {
 	c.Check(st.Changes(), HasLen, 1)
 	c.Check(st.Tasks(), HasLen, 1)
 	var a int
-	c.Check(st.Get("a", &a), IsNil)
+	c.Assert(st.Get("a", &a), IsNil)
 	c.Check(a, Equals, 1)
 }
 
