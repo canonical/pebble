@@ -173,6 +173,10 @@ func (p *Plan) MarshalYAML() (any, error) {
 		Name: "LogTargets",
 		Type: reflect.TypeFor[map[string]*LogTarget](),
 		Tag:  `yaml:"log-targets,omitempty"`,
+	}, {
+		Name: "TrustContexts",
+		Type: reflect.TypeFor[map[string]*TrustContext](),
+		Tag:  `yaml:"trust-contexts,omitempty"`,
 	}}
 	for i, field := range sectionExtensionsOrder {
 		section := p.Sections[field]
@@ -188,8 +192,9 @@ func (p *Plan) MarshalYAML() (any, error) {
 	v.Field(0).Set(reflect.ValueOf(p.Services))
 	v.Field(1).Set(reflect.ValueOf(p.Checks))
 	v.Field(2).Set(reflect.ValueOf(p.LogTargets))
+	v.Field(3).Set(reflect.ValueOf(p.TrustContexts))
 	for i, field := range sectionExtensionsOrder {
-		v.Field(3 + i).Set(reflect.ValueOf(p.Sections[field]))
+		v.Field(4 + i).Set(reflect.ValueOf(p.Sections[field]))
 	}
 	plan := v.Addr().Interface()
 	return plan, nil
@@ -749,6 +754,13 @@ func (t *TrustContext) Merge(other *TrustContext) {
 // of strings. A nil value means include was not specified, whereas an empty
 // (non-nil) value means it was explicitly set to an empty list.
 type TrustContextIncludes []string
+
+// IsZero reports whether include was left unspecified. It's used by the YAML
+// encoder for omitempty, so that an explicitly empty include (which has a
+// different meaning to an unspecified one) is preserved as "include: []".
+func (i TrustContextIncludes) IsZero() bool {
+	return i == nil
+}
 
 func (i *TrustContextIncludes) UnmarshalYAML(value *yaml.Node) error {
 	switch value.Kind {
@@ -2009,6 +2021,7 @@ func MergeServiceContext(p *Plan, serviceName string, overrides ContextOptions) 
 	}
 	merged.Group = service.Group
 	merged.WorkingDir = service.WorkingDir
+	merged.TrustContext = service.TrustContext
 
 	// Merge in fields from the overrides, if set.
 	maps.Copy(merged.Environment, overrides.Environment)
@@ -2027,6 +2040,9 @@ func MergeServiceContext(p *Plan, serviceName string, overrides ContextOptions) 
 	if overrides.WorkingDir != "" {
 		merged.WorkingDir = overrides.WorkingDir
 	}
+	if overrides.TrustContext != "" {
+		merged.TrustContext = overrides.TrustContext
+	}
 
 	return merged, nil
 }
@@ -2039,6 +2055,8 @@ type ContextOptions struct {
 	GroupID     *int
 	Group       string
 	WorkingDir  string
+	// TrustContext is the name of the trust context, or "" for "default".
+	TrustContext string
 }
 
 func SectionDecode(data *yaml.Node, v any) error {

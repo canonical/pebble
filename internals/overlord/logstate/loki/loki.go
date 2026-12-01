@@ -176,8 +176,8 @@ func (c *Client) Flush(ctx context.Context) error {
 
 	// Use the trust context configured for this log target (falling back to
 	// the "default" trust context if none is set) to validate the server's
-	// certificate. An explicitly configured trust context that can't be
-	// resolved fails the request rather than falling back to the system CAs.
+	// certificate. A trust context that can't be resolved fails the request
+	// rather than falling back to the system CAs.
 	transport, err := c.transport.RoundTripper()
 	if err != nil {
 		return err

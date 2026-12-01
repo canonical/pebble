@@ -426,3 +426,59 @@ func (s *managerSuite) TestExplicitTrustContextFailsClosed(c *C) {
 	m.Stop()
 	c.Check(unresolvedRequests.Load(), Equals, int32(0))
 }
+
+// TestPlanChangedRecreatesGathererOnClientChange checks that a log target's
+// gatherer (and so its client) is replaced when the target's type, location
+// or trust context change, but kept when other fields change.
+func (s *managerSuite) TestPlanChangedRecreatesGathererOnClientChange(c *C) {
+	gathererOptions := logGathererOptions{
+		newClient: func(_ *plan.LogTarget, _ *truststate.TrustManager) (logClient, error) {
+			return &slowFlushingClient{flushTime: time.Microsecond}, nil
+		},
+	}
+	var created []*plan.LogTarget
+	m := NewLogManager(nil)
+	defer m.Stop()
+	m.newGatherer = func(t *plan.LogTarget, trustMgr *truststate.TrustManager) (*logGatherer, error) {
+		created = append(created, t)
+		return newLogGathererInternal(t, trustMgr, &gathererOptions)
+	}
+
+	target := &plan.LogTarget{
+		Name:     "tgt1",
+		Type:     plan.LokiTarget,
+		Location: "https://one.example.com",
+		Services: []string{"all"},
+	}
+	planWith := func(t *plan.LogTarget) *plan.Plan {
+		return &plan.Plan{LogTargets: map[string]*plan.LogTarget{t.Name: t}}
+	}
+
+	m.PlanChanged(planWith(target))
+	c.Assert(created, HasLen, 1)
+	gatherer := m.gatherers["tgt1"]
+
+	// Changing labels keeps the existing gatherer.
+	changed := *target
+	changed.Labels = map[string]string{"k": "v"}
+	m.PlanChanged(planWith(&changed))
+	c.Assert(created, HasLen, 1)
+	c.Assert(m.gatherers["tgt1"], Equals, gatherer)
+
+	// Changing the location, trust context or type replaces it.
+	for _, change := range []func(t *plan.LogTarget){
+		func(t *plan.LogTarget) { t.Location = "https://two.example.com" },
+		func(t *plan.LogTarget) { t.TrustContext = "vendorA" },
+		func(t *plan.LogTarget) { t.Type = plan.OpenTelemetryTarget },
+	} {
+		next := changed
+		change(&next)
+		m.PlanChanged(planWith(&next))
+		c.Assert(m.gatherers, HasLen, 1)
+		c.Assert(m.gatherers["tgt1"], Not(Equals), gatherer)
+		c.Assert(created[len(created)-1], Equals, &next)
+		gatherer = m.gatherers["tgt1"]
+		changed = next
+	}
+	c.Assert(created, HasLen, 4)
+}

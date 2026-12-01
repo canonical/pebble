@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -377,6 +378,28 @@ func (s *CheckersSuite) TestExecTrustContext(c *C) {
 	}
 	err = chk.check(context.Background())
 	c.Assert(err, ErrorMatches, `cannot resolve trust context "unknown": .*not found`)
+
+	// The "default" trust context is used if none is set, and a failure to
+	// write its CA bundle file also fails the check without running the
+	// command.
+	blocker := filepath.Join(c.MkDir(), "file")
+	c.Assert(os.WriteFile(blocker, nil, 0o644), IsNil)
+	brokenMgr := truststate.NewManager(filepath.Join(blocker, "trust"))
+	brokenMgr.PlanChanged(&plan.Plan{
+		TrustContexts: map[string]*plan.TrustContext{
+			"vendorA": {Name: "vendorA", X509: &plan.X509TrustContext{CACert: caCertPEM}},
+			"default": {Name: "default", Include: []string{"vendorA"}},
+		},
+	})
+	marker := filepath.Join(c.MkDir(), "ran")
+	chk = &execChecker{
+		command:  "touch " + marker,
+		trustMgr: brokenMgr,
+	}
+	err = chk.check(context.Background())
+	c.Assert(err, ErrorMatches, `cannot get CA bundle file for trust context "default": .*cannot create trust directory.*`)
+	_, err = os.Stat(marker)
+	c.Assert(os.IsNotExist(err), Equals, true)
 }
 
 func (s *CheckersSuite) TestNewChecker(c *C) {
@@ -438,13 +461,14 @@ func (s *CheckersSuite) TestExecContextNoOverride(c *C) {
 	svcUserID, svcGroupID := 10, 20
 	config := mergeServiceContext(&plan.Plan{Services: map[string]*plan.Service{
 		"svc1": {
-			Name:        "svc1",
-			Environment: map[string]string{"k": "x", "a": "1"},
-			UserID:      &svcUserID,
-			User:        "svcuser",
-			GroupID:     &svcGroupID,
-			Group:       "svcgroup",
-			WorkingDir:  "/working/svc",
+			Name:         "svc1",
+			Environment:  map[string]string{"k": "x", "a": "1"},
+			UserID:       &svcUserID,
+			User:         "svcuser",
+			GroupID:      &svcGroupID,
+			Group:        "svcgroup",
+			WorkingDir:   "/working/svc",
+			TrustContext: "svctrust",
 		},
 	}}, &plan.Check{
 		Name: "exec",
@@ -463,6 +487,7 @@ func (s *CheckersSuite) TestExecContextNoOverride(c *C) {
 	c.Check(exec.user, Equals, "svcuser")
 	c.Check(exec.groupID, DeepEquals, &svcGroupID)
 	c.Check(exec.workingDir, Equals, "/working/svc")
+	c.Check(exec.trustContext, Equals, "svctrust")
 }
 
 func (s *CheckersSuite) TestExecContextOverride(c *C) {
@@ -470,13 +495,14 @@ func (s *CheckersSuite) TestExecContextOverride(c *C) {
 	svcUserID, svcGroupID := 10, 20
 	config := mergeServiceContext(&plan.Plan{Services: map[string]*plan.Service{
 		"svc1": {
-			Name:        "svc1",
-			Environment: map[string]string{"k": "x", "a": "1"},
-			UserID:      &svcUserID,
-			User:        "svcuser",
-			GroupID:     &svcGroupID,
-			Group:       "svcgroup",
-			WorkingDir:  "/working/svc",
+			Name:         "svc1",
+			Environment:  map[string]string{"k": "x", "a": "1"},
+			UserID:       &svcUserID,
+			User:         "svcuser",
+			GroupID:      &svcGroupID,
+			Group:        "svcgroup",
+			WorkingDir:   "/working/svc",
+			TrustContext: "svctrust",
 		},
 	}}, &plan.Check{
 		Name: "exec",
@@ -489,6 +515,7 @@ func (s *CheckersSuite) TestExecContextOverride(c *C) {
 			GroupID:        &groupID,
 			Group:          "group",
 			WorkingDir:     "/working/dir",
+			TrustContext:   "checktrust",
 		},
 	})
 	chk := newChecker(config, nil)
@@ -501,4 +528,5 @@ func (s *CheckersSuite) TestExecContextOverride(c *C) {
 	c.Check(exec.user, Equals, "user")
 	c.Check(exec.groupID, DeepEquals, &groupID)
 	c.Check(exec.workingDir, Equals, "/working/dir")
+	c.Check(exec.trustContext, Equals, "checktrust")
 }

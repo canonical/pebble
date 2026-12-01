@@ -449,10 +449,12 @@ func appendCerts(buf *bytes.Buffer, pool *x509.CertPool, seen map[[sha256.Size]b
 }
 
 // lookupTrustContext returns the trust context configuration for name. When
-// "default" isn't declared in the plan, it implicitly includes "system".
+// "default" isn't declared in the plan, or is declared without specifying
+// "include", it implicitly includes "system". An explicitly empty include
+// ("include: []") means "default" includes nothing.
 func lookupTrustContext(name string, pl *plan.Plan) (*plan.TrustContext, bool) {
 	ctx, ok := pl.TrustContexts[name]
-	if !ok && name == DefaultTrustContext {
+	if name == DefaultTrustContext && (!ok || ctx.Include == nil) {
 		return &plan.TrustContext{
 			Name:     DefaultTrustContext,
 			Override: plan.ReplaceOverride,

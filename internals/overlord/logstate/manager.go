@@ -54,6 +54,12 @@ func (m *LogManager) PlanChanged(pl *plan.Plan) {
 
 	for _, target := range pl.LogTargets {
 		gatherer := m.gatherers[target.Name]
+		if gatherer != nil && m.plan != nil && clientConfigChanged(m.plan.LogTargets[target.Name], target) {
+			// The log client is configured when the gatherer is created, so
+			// the gatherer must be replaced to pick up the changes. The old
+			// gatherer is left in m.gatherers so it's shut down below.
+			gatherer = nil
+		}
 		if gatherer == nil {
 			// Create new gatherer
 			var err error
@@ -89,6 +95,17 @@ func (m *LogManager) PlanChanged(pl *plan.Plan) {
 	}
 
 	m.plan = pl
+}
+
+// clientConfigChanged reports whether the log target fields used to
+// configure the log client differ between old and new.
+func clientConfigChanged(old, new *plan.LogTarget) bool {
+	if old == nil {
+		return true
+	}
+	return old.Type != new.Type ||
+		old.Location != new.Location ||
+		old.TrustContext != new.TrustContext
 }
 
 // ServiceStarted notifies the log manager that the named service has started,

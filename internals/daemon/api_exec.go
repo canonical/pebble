@@ -80,7 +80,7 @@ func v1PostExec(c *Command, req *http.Request, user *UserState) Response {
 		return BadRequest("%v", err)
 	}
 
-	trustContext, err := resolveExecTrustContext(c, p, payload.ServiceContext)
+	trustContext, err := resolveExecTrustContext(c, merged.TrustContext)
 	if err != nil {
 		return BadRequest("%v", err)
 	}
@@ -130,23 +130,17 @@ func v1PostExec(c *Command, req *http.Request, user *UserState) Response {
 	return AsyncResponse(result, change.ID())
 }
 
-// resolveExecTrustContext resolves the trust context configured for the
-// service context, or the default trust context if no service context is
-// given.
-func resolveExecTrustContext(c *Command, p *plan.Plan, serviceContextName string) (*truststate.TrustContext, error) {
-	var trustContextName string
-	if service, ok := p.Services[serviceContextName]; ok {
-		trustContextName = service.TrustContext
-	}
-
+// resolveExecTrustContext resolves the named trust context (the service
+// context's trust context, if any), or the "default" trust context if the
+// name is empty.
+func resolveExecTrustContext(c *Command, name string) (*truststate.TrustContext, error) {
 	trustMgr := c.d.overlord.TrustManager()
 	if trustMgr == nil {
-		return nil, fmt.Errorf("cannot resolve trust context %q: no trust manager", trustContextName)
+		return nil, fmt.Errorf("cannot resolve trust context %q: no trust manager", name)
 	}
-	trustContext, err := trustMgr.TrustContext(trustContextName)
+	trustContext, err := trustMgr.TrustContext(name)
 	if err != nil {
-		return nil, fmt.Errorf("cannot resolve trust context %q: %v", trustContextName, err)
+		return nil, fmt.Errorf("cannot resolve trust context %q: %v", name, err)
 	}
-
 	return trustContext, nil
 }

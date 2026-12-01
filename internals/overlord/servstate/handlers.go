@@ -21,6 +21,7 @@ import (
 	"github.com/canonical/pebble/internals/osutil"
 	"github.com/canonical/pebble/internals/overlord/restart"
 	"github.com/canonical/pebble/internals/overlord/state"
+	"github.com/canonical/pebble/internals/overlord/truststate"
 	"github.com/canonical/pebble/internals/plan"
 	"github.com/canonical/pebble/internals/reaper"
 	"github.com/canonical/pebble/internals/servicelog"
@@ -371,9 +372,9 @@ func logError(err error) {
 // applyTrustContext resolves the service's trust context (or the "default"
 // trust context if none is set), and sets SSL_CERT_FILE in environment to its
 // CA bundle file, unless SSL_CERT_FILE is already set or the trust context
-// resolves to the system CA pool. If an explicitly configured trust context
-// can't be resolved, an error is returned so the service isn't started with
-// the system CA pool instead.
+// resolves to the system CA pool. If the trust context can't be resolved (or
+// its CA bundle file can't be written), an error is returned so the service
+// isn't started with the system CA pool instead.
 func (s *serviceData) applyTrustContext(environment map[string]string) error {
 	name := s.config.TrustContext
 
@@ -385,11 +386,7 @@ func (s *serviceData) applyTrustContext(environment map[string]string) error {
 	}
 	trustContext, err := s.manager.trustMgr.TrustContext(name)
 	if err != nil {
-		if name == "" {
-			logger.Noticef("Cannot use default trust context for service %q: %v", s.config.Name, err)
-			return nil
-		}
-		return fmt.Errorf("cannot use trust context %q: %w", name, err)
+		return fmt.Errorf("cannot use trust context %q: %w", displayTrustContext(name), err)
 	}
 	s.trustContextVersion = trustContext.Version()
 	if trustContext.IsSystemCA() || environment["SSL_CERT_FILE"] != "" {
@@ -397,14 +394,18 @@ func (s *serviceData) applyTrustContext(environment map[string]string) error {
 	}
 	caBundleFile, err := trustContext.CABundleFile()
 	if err != nil {
-		if name == "" {
-			logger.Noticef("Cannot use default trust context for service %q: %v", s.config.Name, err)
-			return nil
-		}
-		return fmt.Errorf("cannot use trust context %q: %w", name, err)
+		return fmt.Errorf("cannot use trust context %q: %w", displayTrustContext(name), err)
 	}
 	environment["SSL_CERT_FILE"] = caBundleFile
 	return nil
+}
+
+// displayTrustContext returns the trust context name for use in messages.
+func displayTrustContext(name string) string {
+	if name == "" {
+		return truststate.DefaultTrustContext
+	}
+	return name
 }
 
 // startInternal is an internal helper used to actually start (or restart) the

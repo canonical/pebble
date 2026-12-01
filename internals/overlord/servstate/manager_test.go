@@ -612,6 +612,46 @@ services:
 	c.Check(os.IsNotExist(err), Equals, true)
 }
 
+// TestStartDefaultTrustContextFailsClosed checks that a service without an
+// explicit trust context isn't started if the "default" trust context's CA
+// bundle file can't be written.
+func (s *S) TestStartDefaultTrustContextFailsClosed(c *C) {
+	// Make the trust directory unusable, so CA bundle files can't be written.
+	blocker := filepath.Join(c.MkDir(), "file")
+	c.Assert(os.WriteFile(blocker, nil, 0o644), IsNil)
+	s.trustMgr = truststate.NewManager(filepath.Join(blocker, "trust"))
+	s.newServiceManager(c)
+	s.planAddLayer(c, testPlanLayer)
+	marker := filepath.Join(s.dir, "started")
+	s.planAddLayer(c, fmt.Sprintf(`
+trust-contexts:
+    vendorA:
+        override: replace
+        x509:
+            ca-cert: |
+%s
+    default:
+        override: replace
+        include: vendorA
+services:
+    ssltest:
+        override: replace
+        command: /bin/sh -c "touch %s; sleep 10"
+`, indentPEM(testCACertPEM, 16), marker))
+	s.planChanged(c)
+
+	chg := s.startServices(c, [][]string{{"ssltest"}})
+
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.ErrorStatus)
+	c.Check(chg.Err(), ErrorMatches, `(?s).*cannot use trust context "default": cannot create trust directory.*`)
+	s.st.Unlock()
+
+	c.Check(s.serviceByName(c, "ssltest").Current, Equals, servstate.StatusInactive)
+	_, err := os.Stat(marker)
+	c.Check(os.IsNotExist(err), Equals, true)
+}
+
 // TestStartTrustContextNoTrustManagerFailsClosed checks that a service with
 // an explicit trust context isn't started when there's no trust manager.
 func (s *S) TestStartTrustContextNoTrustManagerFailsClosed(c *C) {

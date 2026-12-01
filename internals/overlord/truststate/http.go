@@ -19,8 +19,6 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
-
-	"github.com/canonical/pebble/internals/logger"
 )
 
 // HTTPTransport maintains an HTTP transport that validates server
@@ -28,10 +26,9 @@ import (
 // when the resolved trust context changes, so connections are reused between
 // requests.
 //
-// If the trust context is explicitly named but cannot be resolved,
-// RoundTripper fails rather than falling back to the system CA pool. If no
-// trust context is named, the "default" trust context is used, falling back
-// to the base transport (with a notice logged) if it cannot be resolved.
+// If the trust context (or the "default" trust context, if none is named)
+// cannot be resolved, RoundTripper fails rather than falling back to the
+// system CA pool.
 type HTTPTransport struct {
 	// TrustManager resolves trust contexts. If nil, only an unnamed trust
 	// context can be used, and the base transport is always returned.
@@ -56,11 +53,7 @@ func (t *HTTPTransport) RoundTripper() (http.RoundTripper, error) {
 
 	trustContext, err := t.resolve()
 	if err != nil {
-		if t.Name != "" {
-			return nil, err
-		}
-		logger.Noticef("Cannot resolve default trust context, using system CA pool: %v", err)
-		return base, nil
+		return nil, err
 	}
 	if trustContext == nil {
 		return base, nil

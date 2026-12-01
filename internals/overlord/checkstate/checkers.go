@@ -59,8 +59,8 @@ func (c *httpChecker) check(ctx context.Context) error {
 
 	// Use the trust context configured for this check (falling back to the
 	// "default" trust context if none is set) to validate the server's
-	// certificate. An explicitly configured trust context that can't be
-	// resolved fails the check rather than falling back to the system CAs.
+	// certificate. A trust context that can't be resolved fails the check
+	// rather than falling back to the system CAs.
 	if c.transport == nil {
 		c.transport = &truststate.HTTPTransport{TrustManager: c.trustMgr, Name: c.trustContext}
 	}
@@ -157,16 +157,20 @@ func (c *execChecker) caBundleFile() (string, error) {
 		}
 		return "", fmt.Errorf("cannot resolve trust context %q: no trust manager", c.trustContext)
 	}
-	trustContext, err := c.trustMgr.TrustContext(c.trustContext)
+	name := c.trustContext
+	if name == "" {
+		name = truststate.DefaultTrustContext
+	}
+	trustContext, err := c.trustMgr.TrustContext(name)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve trust context %q: %w", c.trustContext, err)
+		return "", fmt.Errorf("cannot resolve trust context %q: %w", name, err)
 	}
 	if trustContext.IsSystemCA() {
 		return "", nil
 	}
 	caBundleFile, err := trustContext.CABundleFile()
 	if err != nil {
-		return "", fmt.Errorf("cannot get CA bundle file for trust context %q: %w", c.trustContext, err)
+		return "", fmt.Errorf("cannot get CA bundle file for trust context %q: %w", name, err)
 	}
 	return caBundleFile, nil
 }
@@ -185,16 +189,12 @@ func (c *execChecker) check(ctx context.Context) error {
 	// Resolve the trust context configured for this check (falling back to
 	// the "default" trust context if none is set), and provide its CA bundle
 	// via SSL_CERT_FILE, unless the check has set that environment variable
-	// itself, or the trust context resolves to the system CA pool. An
-	// explicitly configured trust context that can't be resolved fails the
-	// check.
+	// itself, or the trust context resolves to the system CA pool. A trust
+	// context that can't be resolved fails the check.
 	if c.environment["SSL_CERT_FILE"] == "" {
 		caBundleFile, err := c.caBundleFile()
 		if err != nil {
-			if c.trustContext != "" {
-				return err
-			}
-			logger.Noticef("Check %q (exec): %v", c.name, err)
+			return err
 		}
 		if caBundleFile != "" {
 			environment["SSL_CERT_FILE"] = caBundleFile

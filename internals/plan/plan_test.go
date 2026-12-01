@@ -2034,55 +2034,60 @@ func (s *S) TestMergeServiceContextBadService(c *C) {
 func (s *S) TestMergeServiceContextNoOverrides(c *C) {
 	userID, groupID := 11, 22
 	p := &plan.Plan{Services: map[string]*plan.Service{"svc1": {
-		Name:        "svc1",
-		Environment: map[string]string{"x": "y"},
-		UserID:      &userID,
-		User:        "svcuser",
-		GroupID:     &groupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Name:         "svc1",
+		Environment:  map[string]string{"x": "y"},
+		UserID:       &userID,
+		User:         "svcuser",
+		GroupID:      &groupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	}}}
 	merged, err := plan.MergeServiceContext(p, "svc1", plan.ContextOptions{})
 	c.Assert(err, IsNil)
 	c.Check(merged, DeepEquals, plan.ContextOptions{
-		Environment: map[string]string{"x": "y"},
-		UserID:      &userID,
-		User:        "svcuser",
-		GroupID:     &groupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Environment:  map[string]string{"x": "y"},
+		UserID:       &userID,
+		User:         "svcuser",
+		GroupID:      &groupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	})
 }
 
 func (s *S) TestMergeServiceContextOverrides(c *C) {
 	svcUserID, svcGroupID := 10, 20
 	p := &plan.Plan{Services: map[string]*plan.Service{"svc1": {
-		Name:        "svc1",
-		Environment: map[string]string{"x": "y", "w": "z"},
-		UserID:      &svcUserID,
-		User:        "svcuser",
-		GroupID:     &svcGroupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Name:         "svc1",
+		Environment:  map[string]string{"x": "y", "w": "z"},
+		UserID:       &svcUserID,
+		User:         "svcuser",
+		GroupID:      &svcGroupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	}}}
 	userID, groupID := 11, 22
 	overrides := plan.ContextOptions{
-		Environment: map[string]string{"x": "a"},
-		UserID:      &userID,
-		User:        "usr",
-		GroupID:     &groupID,
-		Group:       "grp",
-		WorkingDir:  "/working/dir",
+		Environment:  map[string]string{"x": "a"},
+		UserID:       &userID,
+		User:         "usr",
+		GroupID:      &groupID,
+		Group:        "grp",
+		WorkingDir:   "/working/dir",
+		TrustContext: "othertrust",
 	}
 	merged, err := plan.MergeServiceContext(p, "svc1", overrides)
 	c.Assert(err, IsNil)
 	c.Check(merged, DeepEquals, plan.ContextOptions{
-		Environment: map[string]string{"x": "a", "w": "z"},
-		UserID:      &userID,
-		User:        "usr",
-		GroupID:     &groupID,
-		Group:       "grp",
-		WorkingDir:  "/working/dir",
+		Environment:  map[string]string{"x": "a", "w": "z"},
+		UserID:       &userID,
+		User:         "usr",
+		GroupID:      &groupID,
+		Group:        "grp",
+		WorkingDir:   "/working/dir",
+		TrustContext: "othertrust",
 	})
 }
 

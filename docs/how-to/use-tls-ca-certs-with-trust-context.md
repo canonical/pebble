@@ -32,8 +32,8 @@ trust-contexts:
 Two trust contexts are always available, even if you don't declare anything:
 
 - `system`: an immutable trust context backed by the host's default CA
-  certificate pool. This name is reserved; you cannot declare your own trust
-  context called `system`.
+  certificate pool. You cannot declare your own trust context called `system`
+  (the names `internal` and `pebble` are also reserved).
 - `default`: the trust context used automatically by any service, check, or
    log target that doesn't set `trust-context` explicitly. The "default" trust
    context simply includes `system`, but you can alter it in your plan (see
@@ -132,6 +132,9 @@ checks:
 As with services, this sets `SSL_CERT_FILE` environment variable (unless it's
 already set).
 
+If the check uses `service-context` and doesn't set `trust-context`, it uses the
+service's trust context, just like `pebble exec --context` (see below).
+
 ## Use a trust context for a log target
 
 If your Loki or OpenTelemetry collector uses a certificate signed by `vendorA`,
@@ -189,8 +192,13 @@ set `trust-context` explicitly will trust `vendorA`'s CA in addition to the
 system CA pool.
 
 Because `default` is replaced, the `include` list must name everything it should
-trust. If you declare `default` without `include`, it trusts no CA certificates
-at all, not even the system CA pool.
+trust. If you declare `default` without `include`, it includes `system`, as if
+it hadn't been declared. To make `default` trust no CA certificates at all (not
+even the system CA pool), use `include: []`.
+
+If the `default` trust context can't be used (for example, because its CA bundle
+file can't be written), Pebble won't fall back to the system CA pool. Services
+using it fail to start, checks fail, and `pebble exec` commands are rejected.
 
 ## Combine multiple CAs
 

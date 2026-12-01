@@ -346,12 +346,13 @@ func (s *trustSuite) TestIncludedCertsFirstAndDuplicatesDropped(c *C) {
 	c.Assert(string(data), Equals, string(aPEM)+string(bPEM)+string(cPEM))
 }
 
-func (s *trustSuite) TestDefaultWithoutIncludeTrustsNothing(c *C) {
+func (s *trustSuite) TestDefaultWithoutIncludeIncludesSystem(c *C) {
 	mgr := newTestManager(c)
 
 	def, err := mgr.TrustContext("default")
 	c.Assert(err, IsNil)
 	c.Assert(def.IsSystemCA(), Equals, true)
+	version := def.Version()
 
 	mgr.PlanChanged(&plan.Plan{
 		TrustContexts: map[string]*plan.TrustContext{
@@ -360,6 +361,21 @@ func (s *trustSuite) TestDefaultWithoutIncludeTrustsNothing(c *C) {
 	})
 
 	def, err = mgr.TrustContext("default")
+	c.Assert(err, IsNil)
+	c.Assert(def.IsSystemCA(), Equals, true)
+	c.Assert(def.Version(), Equals, version)
+}
+
+func (s *trustSuite) TestDefaultWithEmptyIncludeTrustsNothing(c *C) {
+	mgr := newTestManager(c)
+
+	mgr.PlanChanged(&plan.Plan{
+		TrustContexts: map[string]*plan.TrustContext{
+			"default": {Name: "default", Override: plan.ReplaceOverride, Include: []string{}},
+		},
+	})
+
+	def, err := mgr.TrustContext("default")
 	c.Assert(err, IsNil)
 	c.Assert(def.IsSystemCA(), Equals, false)
 	pool := def.CAPool()

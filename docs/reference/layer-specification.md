@@ -218,9 +218,9 @@ checks:
 
             # (Optional) Run the command in the context of this service.
             # Specifically, inherit its environment variables, user/group
-            # settings, and working directory. The check's context (the
-            # settings below) will override the service's; the check's
-            # environment map will be merged on top of the service's.
+            # settings, working directory, and trust context. The check's
+            # context (the settings below) will override the service's; the
+            # check's environment map will be merged on top of the service's.
             service-context: <service-name>
 
             # (Optional) A list of key/value pairs defining environment
@@ -256,8 +256,10 @@ checks:
             # CA bundle is exposed to the command via the SSL_CERT_FILE
             # environment variable, unless SSL_CERT_FILE is already set
             # explicitly (or inherited via service-context). If not
-            # specified, the "default" trust context is used. See the
-            # "trust-contexts" section below for details.
+            # specified, the service-context service's trust context is
+            # used, or the "default" trust context if there is no
+            # service-context. See the "trust-contexts" section below for
+            # details.
             trust-context: <trust context name>
 
 # (Optional) A list of remote log receivers, to which service logs can be sent.
@@ -331,14 +333,17 @@ log-targets:
 # layer:
 #
 # - "system": an immutable trust context backed by the host's default x509
-#   CA certificate pool. This name is reserved and cannot be declared in a
-#   layer.
+#   CA certificate pool. It cannot be declared in a layer.
 # - "default": the trust context used by consumers (services, checks, log
 #   targets and "pebble exec") that don't set "trust-context" explicitly.
 #   If no layer declares it, "default" includes "system". It may be declared
 #   in a layer to change what it includes, but it must use
 #   "override: replace" and cannot define "x509" itself. A declared "default"
-#   without "include" includes nothing, so trusts no CA certificates.
+#   without "include" still includes "system"; use "include: []" to make it
+#   trust no CA certificates.
+#
+# The names "system", "internal" and "pebble" are reserved and cannot be
+# declared in a layer.
 #
 # Every reference to a trust context (a "trust-context" field in a service,
 # check or log target, or an entry in "include") must name a built-in trust
@@ -349,6 +354,12 @@ log-targets:
 # Pebble writes them to "$PEBBLE/trust/<trust context name>/x509-ca.pem"
 # (with permissions 0644) and points the process's SSL_CERT_FILE environment
 # variable at that file, unless SSL_CERT_FILE is already set explicitly.
+#
+# If a trust context can't be used (for example, its CA bundle file can't be
+# written), Pebble doesn't fall back to the system CA pool: the service
+# fails to start, the check fails, the log target's requests fail, or the
+# "pebble exec" command is rejected. This applies to the "default" trust
+# context as well as explicitly named ones.
 trust-contexts:
 
     # Trust context names must start and end with a letter or digit, and contain

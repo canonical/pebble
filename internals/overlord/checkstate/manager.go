@@ -303,12 +303,13 @@ func mergeServiceContext(p *plan.Plan, config *plan.Check) *plan.Check {
 		return config
 	}
 	overrides := plan.ContextOptions{
-		Environment: config.Exec.Environment,
-		UserID:      config.Exec.UserID,
-		User:        config.Exec.User,
-		GroupID:     config.Exec.GroupID,
-		Group:       config.Exec.Group,
-		WorkingDir:  config.Exec.WorkingDir,
+		Environment:  config.Exec.Environment,
+		UserID:       config.Exec.UserID,
+		User:         config.Exec.User,
+		GroupID:      config.Exec.GroupID,
+		Group:        config.Exec.Group,
+		WorkingDir:   config.Exec.WorkingDir,
+		TrustContext: config.Exec.TrustContext,
 	}
 	merged, err := plan.MergeServiceContext(p, config.Exec.ServiceContext, overrides)
 	if err != nil {
@@ -322,6 +323,7 @@ func mergeServiceContext(p *plan.Plan, config *plan.Check) *plan.Check {
 	cpy.Exec.Group = merged.Group
 	cpy.Exec.GroupID = merged.GroupID
 	cpy.Exec.WorkingDir = merged.WorkingDir
+	cpy.Exec.TrustContext = merged.TrustContext
 	return cpy
 }
 

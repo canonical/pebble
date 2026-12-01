@@ -26,6 +26,7 @@ import (
 	"time"
 
 	. "gopkg.in/check.v1"
+	"gopkg.in/yaml.v3"
 
 	"github.com/canonical/pebble/internals/plan"
 )
@@ -105,6 +106,48 @@ trust-contexts:
         include: {a: b}
 `)
 	c.Assert(err, ErrorMatches, `.*include must be a string or a list of strings.*`)
+}
+
+func (s *S) TestTrustContextIncludeMarshal(c *C) {
+	p, err := combineTrustLayers(c, `
+trust-contexts:
+    single:
+        override: replace
+        include: system
+    empty:
+        override: replace
+        include: []
+    unset:
+        override: replace
+`)
+	c.Assert(err, IsNil)
+
+	// The plan output includes trust contexts, and an explicitly empty
+	// include is preserved (whereas an unset one is omitted).
+	data, err := yaml.Marshal(p)
+	c.Assert(err, IsNil)
+	c.Check(string(data), Equals, `
+trust-contexts:
+    empty:
+        override: replace
+        include: []
+    single:
+        override: replace
+        include:
+            - system
+    unset:
+        override: replace
+`[1:])
+
+	// Round-tripping the layer preserves the include semantics.
+	data, err = yaml.Marshal(p.Layers[0])
+	c.Assert(err, IsNil)
+	layer, err := plan.ParseLayer(0, "roundtrip", data)
+	c.Assert(err, IsNil)
+	c.Check(layer.TrustContexts["empty"].Include, NotNil)
+	c.Check(layer.TrustContexts["empty"].Include, HasLen, 0)
+	c.Check(layer.TrustContexts["unset"].Include, IsNil)
+	c.Check(layer.TrustContexts["single"].Include, DeepEquals, plan.TrustContextIncludes{"system"})
 }
 
 func (s *S) TestTrustContextMerge(c *C) {
