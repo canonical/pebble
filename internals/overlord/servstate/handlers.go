@@ -115,6 +115,7 @@ type serviceData struct {
 	restarting   bool
 	currentSince time.Time
 	startCount   atomic.Int64
+	tomb         *tomb.Tomb
 	broughtUp    bool
 	latchTomb    *tomb.Tomb
 }
@@ -183,9 +184,14 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 		return nil
 	case <-tomb.Dying():
 		// A sender may be blocked on startedCh while holding the
-		// services lock.
+		// services lock. If the manager is stopping, senders select on
+		// the service's tomb's death and may never send, so stop
+		// waiting for them here as well.
 		go func() {
-			<-startedCh
+			select {
+			case <-startedCh:
+			case <-service.tomb.Dying():
+			}
 		}()
 		// User tried to abort the start, sending SIGKILL to process is about
 		// the best we can do.
@@ -197,7 +203,10 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 		// been sent, and none will be after stopping, so send this
 		// bring-up's result here.
 		case stateStarting, stateLatching:
-			service.started <- errors.New("start aborted")
+			select {
+			case service.started <- errors.New("start aborted"):
+			case <-service.tomb.Dying():
+			}
 		}
 		service.transition(stateStopped)
 		err := syscall.Kill(-service.cmd.Process.Pid, syscall.SIGKILL)
@@ -218,9 +227,17 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 	m.servicesLock.Lock()
 	defer m.servicesLock.Unlock()
 
+	if !m.tomb.Alive() {
+		return nil, fmt.Sprintf("Cannot start service %q: service manager is stopping.", config.Name)
+	}
+
 	service = m.services[config.Name]
 	if service == nil {
-		// Not already started, create a new service object.
+		// Not already started, create a new service object. Start the
+		// manager tomb's keepalive here rather than in NewManager so
+		// that managers that never create a service (as in many tests,
+		// which do not call Stop) do not leak a goroutine.
+		m.ensureTombStarted()
 		service = &serviceData{
 			manager: m,
 			state:   stateInitial,
@@ -231,6 +248,22 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 		if workload != nil {
 			service.workload = workload
 		}
+
+		service.tomb, _ = tomb.WithContext(m.tomb.Context(context.Background()))
+		service.tomb.Go(func() error {
+			<-service.tomb.Dying()
+			m.servicesLock.Lock()
+			defer m.servicesLock.Unlock()
+			if service.logs != nil {
+				_ = service.logs.Close()
+			}
+			return nil
+		})
+		m.tomb.Go(func() error {
+			_ = service.tomb.Wait()
+			return nil
+		})
+
 		m.services[config.Name] = service
 		return service, ""
 	}
@@ -585,26 +618,17 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 		}
 
 		if len(latchChecks) == 0 {
-			s.started <- nil // Service still running after delay; no latch checks configured
+			select {
+			case s.started <- nil: // Service still running after delay; no latch checks configured
+			case <-s.tomb.Dying():
+			}
 			s.transition(stateRunning)
 			return nil
 		}
 
-		if !s.manager.tomb.Alive() {
+		if !s.tomb.Alive() {
 			// Manager is stopping, don't start latch waiters it won't join
 			return nil
-		}
-		if !s.manager.tombStarted {
-			// Keep the manager tomb alive until Stop. Without this, the
-			// tomb would die as soon as its last latch goroutine finished,
-			// and later services could never latch. It is started lazily
-			// so that managers that never latch (and are never stopped,
-			// as in many tests) don't leave a parked goroutine behind.
-			s.manager.tombStarted = true
-			s.manager.tomb.Go(func() error {
-				<-s.manager.tomb.Dying()
-				return nil
-			})
 		}
 
 		s.transition(stateLatching)
@@ -614,7 +638,7 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 		// Each check is waited for in its own goroutine. Because the
 		// waits only start now, every check run that can latch the
 		// service starts after the okay delay has elapsed.
-		latchTomb, ctx := tomb.WithContext(s.manager.tomb.Context(context.Background()))
+		latchTomb, ctx := tomb.WithContext(s.tomb.Context(context.Background()))
 		s.latchTomb = latchTomb
 		latchTomb.Go(func() error {
 			// Pass the locally-created tomb address so that a `latch`
@@ -623,7 +647,7 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 			s.latch(ctx, latchTomb, latchChecks)
 			return nil
 		})
-		s.manager.tomb.Go(func() error {
+		s.tomb.Go(func() error {
 			_ = latchTomb.Wait()
 			return nil
 		})
@@ -673,7 +697,10 @@ func (s *serviceData) latch(ctx context.Context, latchTomb *tomb.Tomb, checks []
 		return
 	}
 
-	s.started <- nil
+	select {
+	case s.started <- nil:
+	case <-s.tomb.Dying():
+	}
 	s.transition(stateRunning)
 	logger.Noticef("Service %q latched", s.config.Name)
 }
@@ -692,9 +719,15 @@ func (s *serviceData) exited(exitCode int) error {
 		// Send error to select waiting in doStart, then fall through to perform action.
 		action, _ := getAction(s.config, exitCode == 0)
 		if s.state == stateLatching {
-			s.started <- fmt.Errorf("exited while latching with code %d, will %s", exitCode, action)
+			select {
+			case s.started <- fmt.Errorf("exited while latching with code %d, will %s", exitCode, action):
+			case <-s.tomb.Dying():
+			}
 		} else {
-			s.started <- fmt.Errorf("exited quickly with code %d, will %s", exitCode, action)
+			select {
+			case s.started <- fmt.Errorf("exited quickly with code %d, will %s", exitCode, action):
+			case <-s.tomb.Dying():
+			}
 		}
 		fallthrough
 
@@ -869,9 +902,15 @@ func (s *serviceData) stop() error {
 	switch s.state {
 	case stateStarting, stateLatching:
 		if s.state == stateLatching {
-			s.started <- fmt.Errorf("stopped before latch checks passed")
+			select {
+			case s.started <- fmt.Errorf("stopped before latch checks passed"):
+			case <-s.tomb.Dying():
+			}
 		} else {
-			s.started <- fmt.Errorf("stopped before the %s okay delay", okayDelay)
+			select {
+			case s.started <- fmt.Errorf("stopped before the %s okay delay", okayDelay):
+			case <-s.tomb.Dying():
+			}
 		}
 		fallthrough
 
@@ -918,7 +957,10 @@ func (s *serviceData) backoffTimeElapsed() error {
 			// No `doStart` waits on a backoff bring-up, so start a
 			// goroutine to consume this bring-up's result.
 			go func() {
-				<-startedCh
+				select {
+				case <-startedCh:
+				case <-s.tomb.Dying():
+				}
 			}()
 		} else {
 			s.transition(stateRunning)

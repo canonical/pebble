@@ -2576,6 +2576,41 @@ func (s *S) TestPruneSortByCurrentSince(c *C) {
 	}
 }
 
+func (s *S) TestPruneClosesLogBuffers(c *C) {
+	s.newServiceManager(c)
+	s.planAddLayer(c, pruneTestingLayer)
+	s.planChanged(c)
+
+	chg := s.startServices(c, [][]string{{"test1", "test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	chg = s.stopServices(c, [][]string{{"test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	buf1 := s.manager.ServiceLogBuffer("test1")
+	c.Assert(buf1, NotNil)
+	buf2 := s.manager.ServiceLogBuffer("test2")
+	c.Assert(buf2, NotNil)
+
+	// maxServiceData of 0 prunes every inactive service.
+	s.manager.Prune(7*24*time.Hour, 0)
+	c.Assert(s.manager.ServiceLogBuffer("test2"), IsNil)
+
+	// The pruned service's tomb closes its buffer asynchronously.
+	for start := time.Now(); !buf2.Closed(); {
+		if time.Since(start) > 10*time.Second {
+			c.Fatalf("timed out waiting for pruned service's log buffer to close")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// The active service's buffer is unaffected.
+	c.Check(buf1.Closed(), Equals, false)
+}
+
 func (s *S) TestStopClosesLogBuffers(c *C) {
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)

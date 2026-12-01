@@ -43,9 +43,10 @@ type ServiceManager struct {
 
 	checkWaiter CheckWaiter
 
-	// tomb tracks latch-check work so that Stop can join it. Its keep-alive
-	// goroutine is started lazily, by the first service to latch (see
-	// okayWaitElapsed), and tombStarted records whether that has happened.
+	// tomb is the parent of every service's tomb, so that Stop can
+	// cancel and join them. Its keepalive goroutine is started lazily
+	// when the first service is created (see serviceForStart), and
+	// tombStarted records whether this has happened.
 	tomb        tomb.Tomb
 	tombStarted bool
 }
@@ -121,20 +122,28 @@ func (m *ServiceManager) Ensure() error {
 func (m *ServiceManager) Stop() {
 	m.servicesLock.Lock()
 	m.tomb.Kill(nil)
-	started := m.tombStarted
-	for _, s := range m.services {
-		if s.logs != nil {
-			_ = s.logs.Close()
-		}
-	}
+	tombStarted := m.tombStarted
 	m.servicesLock.Unlock()
 
-	if started {
+	if tombStarted {
 		// Do not hold servicesLock while waiting. Only wait if the
 		// keep-alive was started, as a tomb that never ran a goroutine
 		// never dies.
 		_ = m.tomb.Wait()
 	}
+}
+
+// ensureTombStarted starts the manager's keepalive goroutine if it
+// hasn't been started yet. The caller must hold servicesLock.
+func (m *ServiceManager) ensureTombStarted() {
+	if m.tombStarted {
+		return
+	}
+	m.tomb.Go(func() error {
+		<-m.tomb.Dying()
+		return nil
+	})
+	m.tombStarted = true
 }
 
 type ServiceInfo struct {
@@ -449,6 +458,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	pruneLimit := now.Add(-pruneWait)
 	for name, s := range m.services {
 		if stateToStatus(s.state) == StatusInactive && s.currentSince.Before(pruneLimit) {
+			s.tomb.Kill(nil)
 			delete(m.services, name)
 		}
 	}
@@ -465,6 +475,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 		})
 		excess := max(len(inactive)-maxServiceData, 0)
 		for i := range excess {
+			inactive[i].tomb.Kill(nil)
 			delete(m.services, inactive[i].config.Name)
 		}
 	}
