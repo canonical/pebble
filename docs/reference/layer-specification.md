@@ -109,7 +109,6 @@ services:
         # Every check referenced here must be defined in the plan.
         # Latching on a disabled check is allowed: the check runs only
         # while the service is latching and is not started automatically.
-
         on-check-success:
             <check name>: latch | ignore
 
