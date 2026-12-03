@@ -101,11 +101,22 @@ const (
 
 // serviceData holds the state and other data for a service under our control.
 type serviceData struct {
-	manager      *ServiceManager
-	state        serviceState
-	config       *plan.Service
-	workload     *workloads.Workload
-	logs         *servicelog.RingBuffer
+	manager  *ServiceManager
+	state    serviceState
+	config   *plan.Service
+	workload *workloads.Workload
+	logs     *servicelog.RingBuffer
+
+	// started receives the result of the current bring-up: nil once the
+	// service has passed the okay delay and any latch checks, or an
+	// error if it exited, was stopped, or the start was aborted first.
+	// Senders must hold the services lock, send only while in
+	// stateStarting or stateLatching, transition out of those states
+	// inside the same critical section, and also select on the
+	// service's tomb dying, since receivers may have gone away if the
+	// manager is stopping. Each bring-up needs exactly one receiver
+	// (doStart or a drain goroutine), which must not hold the services
+	// lock when receiving, as the sender holds it.
 	started      chan error
 	stopped      chan error
 	cmd          *exec.Cmd
