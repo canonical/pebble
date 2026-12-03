@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"runtime/trace"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,6 +154,8 @@ func (c *Client) Add(entry servicelog.Entry) error {
 }
 
 func (c *Client) ensureConnected(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.ensureConnected")
+	defer region.End()
 	if c.conn != nil {
 		return nil
 	} else if c.closed {
@@ -239,6 +242,8 @@ func (c *Client) buildSendBufferTCP() {
 
 // Flush sends buffered logs to the syslog endpoint.
 func (c *Client) Flush(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.Flush")
+	defer region.End()
 	if len(c.entries) == 0 {
 		return nil
 	}
@@ -250,6 +255,8 @@ func (c *Client) Flush(ctx context.Context) error {
 }
 
 func (c *Client) flushTCP(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.flushTCP")
+	defer region.End()
 	err := c.ensureConnected(ctx)
 	if err != nil {
 		return err
@@ -269,6 +276,8 @@ func (c *Client) flushTCP(ctx context.Context) error {
 }
 
 func (c *Client) flushUDP(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.flushUDP")
+	defer region.End()
 	// For UDP, we send each message as a separate datagram (RFC 5426 section 3.1)
 	// UDP connections don't need persistent state, so we create a fresh connection
 

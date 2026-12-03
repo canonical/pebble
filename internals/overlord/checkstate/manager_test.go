@@ -62,10 +62,11 @@ func (s *ManagerSuite) SetUpSuite(c *C) {
 }
 
 func (s *ManagerSuite) SetUpTest(c *C) {
+	ctx := context.Background()
 	err := reaper.Start()
 	c.Assert(err, IsNil)
 
-	s.overlord = overlord.Fake()
+	s.overlord = overlord.Fake(ctx)
 	layersDir := filepath.Join(c.MkDir(), "layers")
 	err = os.Mkdir(layersDir, 0755)
 	c.Assert(err, IsNil)
@@ -82,9 +83,10 @@ func (s *ManagerSuite) SetUpTest(c *C) {
 }
 
 func (s *ManagerSuite) TearDownTest(c *C) {
+	ctx := context.Background()
 	s.overlord.Stop()
 
-	err := reaper.Stop()
+	err := reaper.Stop(ctx)
 	c.Assert(err, IsNil)
 }
 

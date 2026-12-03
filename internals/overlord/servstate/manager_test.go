@@ -16,6 +16,7 @@ package servstate_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,19 +176,20 @@ func (s *S) SetUpTest(c *C) {
 }
 
 func (s *S) TearDownTest(c *C) {
+	ctx := context.Background()
 	// Not all tests starts a service manager
 	if s.manager != nil {
 		if s.planPropagated {
 			// Only stop if PlanChanged was ever called on the
 			// service manager.
-			s.stopRunningServices(c)
+			s.stopRunningServices(ctx, c)
 		}
 	}
 
 	// General test cleanup
 	s.BaseTest.TearDownTest(c)
 	s.runner.Stop()
-	err := reaper.Stop()
+	err := reaper.Stop(ctx)
 	if err != nil {
 		c.Fatalf("cannot stop reaper: %v", err)
 	}
@@ -241,45 +244,48 @@ func (s *S) TestDefaultServiceNames(c *C) {
 }
 
 func (s *S) TestStartStopServices(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 
 	if c.Failed() {
 		return
 	}
 
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 }
 
 func (s *S) TestStartStopServicesIdempotency(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}
 
 	// Do not check the logs again, the service
 	// is not actually restarted here.
-	s.startTestServices(c, false)
+	s.startTestServices(ctx, c, false)
 	if c.Failed() {
 		return
 	}
 
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 	if c.Failed() {
 		return
 	}
 
-	s.stopTestServicesAlreadyDead(c)
+	s.stopTestServicesAlreadyDead(ctx, c)
 }
 
 func (s *S) TestStopTimeout(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planAddLayer(c, `
@@ -297,7 +303,7 @@ services:
 
 	_, _, err := s.manager.Replan()
 	c.Assert(err, IsNil)
-	s.startServices(c, [][]string{{"test9"}})
+	s.startServices(ctx, c, [][]string{{"test9"}})
 	s.waitUntilService(c, "test9", func(service *servstate.ServiceInfo) bool {
 		return service.Current == servstate.StatusActive
 	})
@@ -305,6 +311,7 @@ services:
 }
 
 func (s *S) TestStopServiceWithinOkayDelay(c *C) {
+	ctx := context.Background()
 	// A longer okayDelay is used so that the change for starting the service won't
 	// quickly transition into the running state.
 	fakeOkayDelay := 20 * shortOkayDelay
@@ -329,7 +336,7 @@ services:
 	chgStart := s.st.NewChange("test", "Start test")
 	chgStart.AddAll(ts)
 	s.st.Unlock()
-	s.runner.Ensure()
+	s.runner.Ensure(ctx)
 
 	// Wait until the service is in the starting state.
 	s.waitUntilService(c, serviceName, func(service *servstate.ServiceInfo) bool {
@@ -337,12 +344,12 @@ services:
 	})
 
 	// Stop the service within okayDelay.
-	chg := s.stopServices(c, [][]string{{serviceName}})
+	chg := s.stopServices(ctx, c, [][]string{{serviceName}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
 
-	waitChangeReady(c, s.runner, chgStart, "Start test")
+	waitChangeReady(ctx, c, s.runner, chgStart, "Start test")
 
 	s.st.Lock()
 	c.Check(chgStart.Status(), Equals, state.ErrorStatus)
@@ -357,6 +364,7 @@ services:
 }
 
 func (s *S) TestKillDelayIsUsed(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planAddLayer(c, `
@@ -371,13 +379,13 @@ services:
 	_, _, err := s.manager.Replan()
 	c.Assert(err, IsNil)
 
-	s.startServices(c, [][]string{{"test6"}})
+	s.startServices(ctx, c, [][]string{{"test6"}})
 	s.waitUntilService(c, "test6", func(service *servstate.ServiceInfo) bool {
 		return service.Current == servstate.StatusActive
 	})
 
 	startTime := time.Now()
-	chg := s.stopServices(c, [][]string{{"test6"}})
+	chg := s.stopServices(ctx, c, [][]string{{"test6"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -391,11 +399,12 @@ services:
 }
 
 func (s *S) TestReplanServices(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}
@@ -413,10 +422,11 @@ services:
 	c.Check(stops, DeepEquals, [][]string{{"test2", "test1"}})
 	c.Check(starts, DeepEquals, [][]string{{"test1", "test2"}})
 
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 }
 
 func (s *S) TestReplanServicesWithWorkload(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -436,7 +446,7 @@ workloads:
 `)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}
@@ -477,16 +487,17 @@ workloads:
 	c.Assert(err, IsNil)
 	c.Check(stops, DeepEquals, [][]string{nil})
 	c.Check(starts, DeepEquals, [][]string{{"test1", "test2"}, {"test6"}})
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 }
 
 func (s *S) TestReplanUpdatesConfig(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
-	defer s.stopTestServices(c)
+	s.startTestServices(ctx, c, true)
+	defer s.stopTestServices(ctx, c)
 
 	// Ensure the ServiceManager's config reflects the plan config.
 	config := s.manager.Config("test2")
@@ -521,12 +532,13 @@ func resetWorkloadsSectionExtension() {
 }
 
 func (s *S) TestStopStartUpdatesConfig(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
-	defer s.stopTestServices(c)
+	s.startTestServices(ctx, c, true)
+	defer s.stopTestServices(ctx, c)
 
 	// Add a layer and override a couple of values.
 	s.planAddLayer(c, `
@@ -539,8 +551,8 @@ services:
 	s.planChanged(c)
 
 	// Call Stop and Start and ensure the ServiceManager's config has updated.
-	s.stopTestServices(c)
-	s.startTestServices(c, true)
+	s.stopTestServices(ctx, c)
+	s.startTestServices(ctx, c, true)
 	config := s.manager.Config("test2")
 	c.Assert(config, NotNil)
 	c.Check(config.OnSuccess, Equals, plan.ActionIgnore)
@@ -548,6 +560,7 @@ services:
 }
 
 func (s *S) TestServiceLogs(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
@@ -556,20 +569,21 @@ func (s *S) TestServiceLogs(c *C) {
 		"test1": `2.* \[test1\] test1\n`,
 		"test2": `2.* \[test2\] test2\n`,
 	}
-	s.testServiceLogs(c, outputs)
+	s.testServiceLogs(ctx, c, outputs)
 
 	// Run test again, but ensure the logs from the previous run are still in the ring buffer.
 	outputs["test1"] += outputs["test1"]
 	outputs["test2"] += outputs["test2"]
-	s.testServiceLogs(c, outputs)
+	s.testServiceLogs(ctx, c, outputs)
 }
 
 func (s *S) TestStartBadCommand(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test3"}})
+	chg := s.startServices(ctx, c, [][]string{{"test3"}})
 
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.ErrorStatus)
@@ -581,6 +595,7 @@ func (s *S) TestStartBadCommand(c *C) {
 }
 
 func (s *S) TestCurrentUserGroup(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -607,7 +622,7 @@ services:
 	))
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"usrtest"}})
+	chg := s.startServices(ctx, c, [][]string{{"usrtest"}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
@@ -620,6 +635,7 @@ services:
 }
 
 func (s *S) TestUserGroupFails(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
@@ -639,7 +655,7 @@ func (s *S) TestUserGroupFails(c *C) {
 	})
 	defer restore()
 
-	chg := s.startServices(c, [][]string{{"test5"}})
+	chg := s.startServices(ctx, c, [][]string{{"test5"}})
 
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.ErrorStatus)
@@ -661,6 +677,7 @@ func (s *S) TestUserGroupFails(c *C) {
 }
 
 func (s *S) TestUserGroup(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -694,7 +711,7 @@ services:
 	os.Setenv("USER", "y")
 
 	// Start service and ensure it has enough time to write to log.
-	chg := s.startServices(c, [][]string{{"usrgrp"}})
+	chg := s.startServices(ctx, c, [][]string{{"usrgrp"}})
 	s.waitUntilService(c, "usrgrp", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -708,6 +725,7 @@ services:
 }
 
 func (s *S) TestStartFastExitCommand(c *C) {
+	ctx := context.Background()
 	restore := servstate.FakeOkayWait(2 * time.Second)
 	defer restore()
 
@@ -721,7 +739,7 @@ services:
 	s.planAddLayer(c, layer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test4"}})
+	chg := s.startServices(ctx, c, [][]string{{"test4"}})
 
 	s.st.Lock()
 	status := chg.Status()
@@ -744,6 +762,7 @@ services:
 }
 
 func (s *S) TestStartFastExitCommandOnFailureIgnore(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	layer := `
 services:
@@ -755,7 +774,7 @@ services:
 	s.planAddLayer(c, layer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test1"}})
+	chg := s.startServices(ctx, c, [][]string{{"test1"}})
 
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.ErrorStatus)
@@ -770,6 +789,7 @@ services:
 }
 
 func (s *S) TestServices(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
@@ -793,7 +813,7 @@ func (s *S) TestServices(c *C) {
 	})
 
 	// Start a service and ensure it's marked active
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	services, err = s.manager.Services(nil)
 	c.Assert(err, IsNil)
@@ -825,6 +845,7 @@ services:
 }
 
 func (s *S) TestEnvironment(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -855,7 +876,7 @@ services:
 	c.Assert(err, IsNil)
 
 	// Start "envtest" service
-	chg := s.startServices(c, [][]string{{"envtest"}})
+	chg := s.startServices(ctx, c, [][]string{{"envtest"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -883,6 +904,7 @@ PEBBLE_ENV_TEST_PARENT=from-parent
 // conservative delay periods to ensure the test does not fail during
 // nondeterministic cpu spikes on the test system.
 func (s *S) TestActionRestart(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -917,7 +939,7 @@ services:
 	s.planChanged(c)
 
 	// Start the "test2" service
-	chg := s.startServices(c, [][]string{{"test2"}})
+	chg := s.startServices(ctx, c, [][]string{{"test2"}})
 	// Wait until "test2" service completes the echo command (so that we
 	// know the log buffer contains stdout).
 	s.waitForDoneCheck(c, "test2")
@@ -965,6 +987,7 @@ services:
 }
 
 func (s *S) TestStopDuringBackoff(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -978,7 +1001,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	chg := s.startServices(c, [][]string{{"test2"}})
+	chg := s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -993,7 +1016,7 @@ services:
 	})
 
 	// Ensure it can be stopped successfully.
-	chg = s.stopServices(c, [][]string{{"test2"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test2"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -1008,6 +1031,7 @@ services:
 // Since the check always fails, it should only ever send an action
 // once.
 func (s *S) TestOnCheckFailureRestartWhileRunning(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1054,7 +1078,7 @@ checks:
 	checkMgr.PlanChanged(s.plan)
 
 	// Start service and wait till it starts up
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	s.waitForDoneCheck(c, "test2")
 
@@ -1103,6 +1127,7 @@ checks:
 // (due to back-off). Since the check always fails, it should only
 // ever send an action once.
 func (s *S) TestOnCheckFailureRestartDuringBackoff(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1150,7 +1175,7 @@ checks:
 	checkMgr.PlanChanged(s.plan)
 
 	// Start service and wait till it starts up
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	s.waitForDoneCheck(c, "test2")
 
@@ -1195,6 +1220,7 @@ checks:
 // running. Since the check always fails, it should only ever
 // send an action once.
 func (s *S) TestOnCheckFailureIgnore(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1240,7 +1266,7 @@ checks:
 	checkMgr.PlanChanged(s.plan)
 
 	// Start service and wait till it starts up (output file is written to)
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	s.waitForDoneCheck(c, "test2")
 
@@ -1272,14 +1298,18 @@ checks:
 }
 
 func (s *S) TestOnCheckFailureShutdown(c *C) {
-	s.testOnCheckFailureShutdown(c, "shutdown", restart.RestartCheckFailure)
+	ctx := context.Background()
+	s.testOnCheckFailureShutdown(ctx, c, "shutdown", restart.RestartCheckFailure)
 }
 
 func (s *S) TestOnCheckFailureSuccessShutdown(c *C) {
-	s.testOnCheckFailureShutdown(c, "success-shutdown", restart.RestartDaemon)
+	ctx := context.Background()
+	s.testOnCheckFailureShutdown(ctx, c, "success-shutdown", restart.RestartDaemon)
 }
 
-func (s *S) testOnCheckFailureShutdown(c *C, action string, restartType restart.RestartType) {
+func (s *S) testOnCheckFailureShutdown(ctx context.Context, c *C, action string, restartType restart.RestartType) {
+	region := trace.StartRegion(ctx, "S.testOnCheckFailureShutdown")
+	defer region.End()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1325,7 +1355,7 @@ checks:
 	checkMgr.PlanChanged(s.plan)
 
 	// Start service and wait till it starts up (output file is written to)
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	s.waitForDoneCheck(c, "test2")
 
@@ -1354,6 +1384,7 @@ checks:
 }
 
 func (s *S) TestOnSuccessShutdown(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1365,7 +1396,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1385,6 +1416,7 @@ services:
 }
 
 func (s *S) TestOnFailureShutdown(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1396,7 +1428,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1416,6 +1448,7 @@ services:
 }
 
 func (s *S) TestOnSuccessFailureShutdown(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1427,7 +1460,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1447,6 +1480,7 @@ services:
 }
 
 func (s *S) TestOnFailureSuccessShutdown(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1458,7 +1492,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1478,6 +1512,7 @@ services:
 }
 
 func (s *S) TestActionIgnore(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1489,7 +1524,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait till it starts up the first time.
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1627,6 +1662,7 @@ func (s *S) TestCalculateNextBackoff(c *C) {
 }
 
 func (s *S) TestReapZombies(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1657,7 +1693,7 @@ services:
 	))
 	s.planChanged(c)
 
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 
 	// The child process creates a grandchild and will print the
 	// PID of the grandchild for us to inspect here. We need to
@@ -1729,11 +1765,12 @@ reap:
 }
 
 func (s *S) TestStopRunning(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startServices(c, [][]string{{"test2"}})
+	s.startServices(ctx, c, [][]string{{"test2"}})
 	s.waitUntilService(c, "test2", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -1747,7 +1784,7 @@ func (s *S) TestStopRunning(c *C) {
 	s.st.Unlock()
 
 	// Wait for it to complete.
-	waitChangeReady(c, s.runner, change, "services to stop")
+	waitChangeReady(ctx, c, s.runner, change, "services to stop")
 
 	// Ensure that the service has actually been stopped.
 	svc := s.serviceByName(c, "test2")
@@ -1774,6 +1811,7 @@ func (s *S) TestStopRunningNoServices(c *C) {
 }
 
 func (s *S) TestNoWorkingDir(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1793,7 +1831,7 @@ services:
 
 	// Service command should run in current directory (package directory)
 	// if "working-dir" config option not set.
-	chg := s.startServices(c, [][]string{{"nowrkdir"}})
+	chg := s.startServices(ctx, c, [][]string{{"nowrkdir"}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
@@ -1806,6 +1844,7 @@ services:
 }
 
 func (s *S) TestWorkingDir(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1826,7 +1865,7 @@ services:
 	))
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"wrkdir"}})
+	chg := s.startServices(ctx, c, [][]string{{"wrkdir"}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
@@ -1839,6 +1878,7 @@ services:
 }
 
 func (s *S) TestWaitDelay(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 
@@ -1861,7 +1901,7 @@ services:
 	s.planChanged(c)
 
 	// Start service and wait for it to be started
-	chg := s.startServices(c, [][]string{{"waitdelay"}})
+	chg := s.startServices(ctx, c, [][]string{{"waitdelay"}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
@@ -1871,7 +1911,7 @@ services:
 
 	// Try to stop the service; it will only stop if WaitDelay logic is working,
 	// otherwise the goroutine waiting for the child's stdout will never finish.
-	chg = s.stopServices(c, [][]string{{"waitdelay"}})
+	chg = s.stopServices(ctx, c, [][]string{{"waitdelay"}})
 	s.st.Lock()
 	c.Assert(chg.Err(), IsNil)
 	s.st.Unlock()
@@ -1881,6 +1921,7 @@ services:
 }
 
 func (s *S) TestWorkloadAppliesToService(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, `
 services:
@@ -1897,7 +1938,7 @@ workloads:
     `)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test1"}})
+	chg := s.startServices(ctx, c, [][]string{{"test1"}})
 	s.waitUntilService(c, "test1", func(svc *servstate.ServiceInfo) bool {
 		return svc.Current == servstate.StatusActive
 	})
@@ -2033,7 +2074,9 @@ func (s *S) planAddLayer(c *C, layerYAML string) {
 }
 
 // Make sure services are all stopped before the next test starts.
-func (s *S) stopRunningServices(c *C) {
+func (s *S) stopRunningServices(ctx context.Context, c *C) {
+	region := trace.StartRegion(ctx, "S.stopRunningServices")
+	defer region.End()
 	taskSet, err := servstate.StopRunning(s.st, s.manager)
 	c.Assert(err, IsNil)
 
@@ -2049,13 +2092,15 @@ func (s *S) stopRunningServices(c *C) {
 	s.st.Unlock()
 
 	// Wait for a limited amount of time for them to stop.
-	waitChangeReady(c, s.runner, chg, "services to stop")
+	waitChangeReady(ctx, c, s.runner, chg, "services to stop")
 }
 
-func waitChangeReady(c *C, runner *state.TaskRunner, change *state.Change, message string) {
+func waitChangeReady(ctx context.Context, c *C, runner *state.TaskRunner, change *state.Change, message string) {
+	region := trace.StartRegion(ctx, "waitChangeReady")
+	defer region.End()
 	timeout := time.After(10 * time.Second)
 	for {
-		runner.Ensure()
+		runner.Ensure(ctx)
 		select {
 		case <-change.Ready():
 			return
@@ -2100,8 +2145,10 @@ func (s *S) clearLogBuffer() {
 	s.logBuffer.Reset()
 }
 
-func (s *S) testServiceLogs(c *C, outputs map[string]string) {
-	s.startTestServices(c, true)
+func (s *S) testServiceLogs(ctx context.Context, c *C, outputs map[string]string) {
+	region := trace.StartRegion(ctx, "S.testServiceLogs")
+	defer region.End()
+	s.startTestServices(ctx, c, true)
 
 	if c.Failed() {
 		return
@@ -2124,28 +2171,32 @@ func (s *S) testServiceLogs(c *C, outputs map[string]string) {
 		c.Assert(err, IsNil)
 	}
 
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 }
 
-func (s *S) startServices(c *C, lanes [][]string) *state.Change {
+func (s *S) startServices(ctx context.Context, c *C, lanes [][]string) *state.Change {
+	region := trace.StartRegion(ctx, "S.startServices")
+	defer region.End()
 	s.st.Lock()
 	ts, err := servstate.Start(s.st, lanes)
 	c.Check(err, IsNil)
 	chg := s.st.NewChange("test", "Start test")
 	chg.AddAll(ts)
 	s.st.Unlock()
-	waitChangeReady(c, s.runner, chg, "services to start")
+	waitChangeReady(ctx, c, s.runner, chg, "services to start")
 	return chg
 }
 
-func (s *S) stopServices(c *C, lanes [][]string) *state.Change {
+func (s *S) stopServices(ctx context.Context, c *C, lanes [][]string) *state.Change {
+	region := trace.StartRegion(ctx, "S.stopServices")
+	defer region.End()
 	s.st.Lock()
 	ts, err := servstate.Stop(s.st, lanes)
 	c.Check(err, IsNil)
 	chg := s.st.NewChange("test", "Stop test")
 	chg.AddAll(ts)
 	s.st.Unlock()
-	waitChangeReady(c, s.runner, chg, "services to stop")
+	waitChangeReady(ctx, c, s.runner, chg, "services to stop")
 	return chg
 }
 
@@ -2156,8 +2207,10 @@ func (s *S) serviceByName(c *C, name string) *servstate.ServiceInfo {
 	return services[0]
 }
 
-func (s *S) startTestServices(c *C, logCheck bool) {
-	chg := s.startServices(c, [][]string{{"test1", "test2"}})
+func (s *S) startTestServices(ctx context.Context, c *C, logCheck bool) {
+	region := trace.StartRegion(ctx, "S.startTestServices")
+	defer region.End()
+	chg := s.startServices(ctx, c, [][]string{{"test1", "test2"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -2177,11 +2230,13 @@ func (s *S) startTestServices(c *C, logCheck bool) {
 	}
 }
 
-func (s *S) stopTestServices(c *C) {
+func (s *S) stopTestServices(ctx context.Context, c *C) {
+	region := trace.StartRegion(ctx, "S.stopTestServices")
+	defer region.End()
 	cmds := s.manager.RunningCmds()
 	c.Check(cmds, HasLen, 2)
 
-	chg := s.stopServices(c, [][]string{{"test1", "test2"}})
+	chg := s.stopServices(ctx, c, [][]string{{"test1", "test2"}})
 
 	// Ensure processes are gone indeed.
 	c.Assert(cmds, HasLen, 2)
@@ -2199,11 +2254,13 @@ func (s *S) stopTestServices(c *C) {
 	s.st.Unlock()
 }
 
-func (s *S) stopTestServicesAlreadyDead(c *C) {
+func (s *S) stopTestServicesAlreadyDead(ctx context.Context, c *C) {
+	region := trace.StartRegion(ctx, "S.stopTestServicesAlreadyDead")
+	defer region.End()
 	cmds := s.manager.RunningCmds()
 	c.Check(cmds, HasLen, 0)
 
-	chg := s.stopServices(c, [][]string{{"test1", "test2"}})
+	chg := s.stopServices(ctx, c, [][]string{{"test1", "test2"}})
 
 	c.Assert(cmds, HasLen, 0)
 
@@ -2258,8 +2315,9 @@ func createZombie() error {
 
 type fakeLogManager struct{}
 
-func (f fakeLogManager) ServiceStarted(service *plan.Service, logs *servicelog.RingBuffer) {
-	// no-op
+func (f fakeLogManager) ServiceStarted(ctx context.Context, service *plan.Service, logs *servicelog.RingBuffer) {
+	region := trace.StartRegion(ctx, "fakeLogManager.ServiceStarted")
+	defer region.End()
 }
 
 // insertDoneChecks modifies layer service commands which contains a
@@ -2322,11 +2380,12 @@ func waitChecks(c *C, checkMgr *checkstate.CheckManager, f func(checks []*checks
 }
 
 func (s *S) TestMetrics(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}
@@ -2349,7 +2408,7 @@ pebble_service_start_total{service="test2"} 1
 	c.Assert(buf.String(), Equals, expected)
 
 	buf.Reset()
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 	s.manager.WriteMetrics(writer)
 	c.Assert(writer.Flush(), IsNil)
 	expected = `
@@ -2367,7 +2426,7 @@ pebble_service_start_total{service="test2"} 1
 	c.Assert(buf.String(), Equals, expected)
 
 	buf.Reset()
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}
@@ -2388,7 +2447,7 @@ pebble_service_start_total{service="test2"} 2
 	c.Assert(buf.String(), Equals, expected)
 
 	buf.Reset()
-	s.stopTestServices(c)
+	s.stopTestServices(ctx, c)
 	s.manager.WriteMetrics(writer)
 	c.Assert(writer.Flush(), IsNil)
 	expected = `
@@ -2442,16 +2501,17 @@ services:
 // are pruned.
 // Active services remain unaffected.
 func (s *S) TestPruneInactiveOlderThanPruneWait(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, pruneTestingLayer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
+	chg := s.startServices(ctx, c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
 
-	chg = s.stopServices(c, [][]string{{"test3", "test4", "test5"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test3", "test4", "test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -2488,16 +2548,17 @@ func (s *S) TestPruneInactiveOlderThanPruneWait(c *C) {
 // TestPruneMaxServiceData ensures that inactive services are pruned to respect the maxServiceData limit,
 // even if they are not older than pruneWait.
 func (s *S) TestPruneMaxServiceData(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, pruneTestingLayer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
+	chg := s.startServices(ctx, c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
 
-	chg = s.stopServices(c, [][]string{{"test3", "test4", "test5"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test3", "test4", "test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -2524,28 +2585,29 @@ func (s *S) TestPruneMaxServiceData(c *C) {
 // TestPruneSortByCurrentSince verifies that service pruning correctly prioritizes
 // inactive services with older currentSince when enforcing the maxServiceData limit.
 func (s *S) TestPruneSortByCurrentSince(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, pruneTestingLayer)
 	s.planChanged(c)
 
-	chg := s.startServices(c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
+	chg := s.startServices(ctx, c, [][]string{{"test1", "test2", "test3", "test4", "test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
 
 	// Stop test3, test4 and test5 one by one so that test3 has older currentSince and test5
 	// has newer currentSince.
-	chg = s.stopServices(c, [][]string{{"test3"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test3"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
 
-	chg = s.stopServices(c, [][]string{{"test4"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test4"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
 
-	chg = s.stopServices(c, [][]string{{"test5"}})
+	chg = s.stopServices(ctx, c, [][]string{{"test5"}})
 	s.st.Lock()
 	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
 	s.st.Unlock()
@@ -2571,11 +2633,12 @@ func (s *S) TestPruneSortByCurrentSince(c *C) {
 }
 
 func (s *S) TestStopClosesLogBuffers(c *C) {
+	ctx := context.Background()
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
 	s.planChanged(c)
 
-	s.startTestServices(c, true)
+	s.startTestServices(ctx, c, true)
 	if c.Failed() {
 		return
 	}

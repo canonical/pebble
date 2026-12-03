@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strings"
 
 	"github.com/canonical/go-flags"
@@ -52,6 +54,8 @@ func init() {
 }
 
 func (cmd *cmdServices) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdServices.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -59,7 +63,7 @@ func (cmd *cmdServices) Execute(args []string) error {
 	opts := client.ServicesOptions{
 		Names: cmd.Positional.Services,
 	}
-	services, err := cmd.client.Services(&opts)
+	services, err := cmd.client.Services(ctx, &opts)
 	if err != nil {
 		return err
 	}

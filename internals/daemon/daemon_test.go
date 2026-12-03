@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/trace"
 	"strings"
 	"sync"
 	"syscall"
@@ -98,6 +99,7 @@ func (s *daemonSuite) SetUpTest(c *C) {
 }
 
 func (s *daemonSuite) TearDownTest(c *C) {
+	ctx := context.Background()
 	for _, d := range s.daemons {
 		func() {
 			defer func() { _ = recover() }()
@@ -111,15 +113,17 @@ func (s *daemonSuite) TearDownTest(c *C) {
 	s.authorized = false
 	s.err = nil
 
-	err := reaper.Stop()
+	err := reaper.Stop(ctx)
 	if err != nil {
 		c.Fatalf("cannot stop reaper: %v", err)
 	}
 	plan.UnregisterSectionExtension(pairingstate.PairingField)
 }
 
-func (s *daemonSuite) newDaemon(c *C) *Daemon {
-	d, err := New(&Options{
+func (s *daemonSuite) newDaemon(ctx context.Context, c *C) *Daemon {
+	region := trace.StartRegion(ctx, "daemonSuite.newDaemon")
+	defer region.End()
+	d, err := New(ctx, &Options{
 		Dir:          s.pebbleDir,
 		SocketPath:   s.socketPath,
 		HTTPAddress:  s.httpAddress,
@@ -167,7 +171,9 @@ type fakeManager struct {
 	ensureCalls int
 }
 
-func (m *fakeManager) Ensure() error {
+func (m *fakeManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "fakeManager.Ensure")
+	defer region.End()
 	m.ensureCalls++
 	return nil
 }
@@ -189,7 +195,8 @@ func (otherFakeExtension) ExtraManagers(o *overlord.Overlord) ([]overlord.StateM
 }
 
 func (s *daemonSuite) TestExternalManager(c *C) {
-	d, err := New(&Options{
+	ctx := context.Background()
+	d, err := New(ctx, &Options{
 		Dir:               s.pebbleDir,
 		SocketPath:        s.socketPath,
 		HTTPAddress:       s.httpAddress,
@@ -199,7 +206,7 @@ func (s *daemonSuite) TestExternalManager(c *C) {
 	defer d.overlord.Stop()
 	err = d.overlord.StartUp()
 	c.Assert(err, IsNil)
-	err = d.overlord.StateEngine().Ensure()
+	err = d.overlord.StateEngine().Ensure(ctx)
 	c.Assert(err, IsNil)
 	extension, ok := d.overlord.Extension().(*fakeExtension)
 	c.Assert(ok, Equals, true)
@@ -209,7 +216,8 @@ func (s *daemonSuite) TestExternalManager(c *C) {
 }
 
 func (s *daemonSuite) TestNoExtension(c *C) {
-	d, err := New(&Options{
+	ctx := context.Background()
+	d, err := New(ctx, &Options{
 		Dir:         s.pebbleDir,
 		SocketPath:  s.socketPath,
 		HTTPAddress: s.httpAddress,
@@ -222,7 +230,8 @@ func (s *daemonSuite) TestNoExtension(c *C) {
 }
 
 func (s *daemonSuite) TestWrongExtension(c *C) {
-	d, err := New(&Options{
+	ctx := context.Background()
+	d, err := New(ctx, &Options{
 		Dir:               s.pebbleDir,
 		SocketPath:        s.socketPath,
 		HTTPAddress:       s.httpAddress,
@@ -236,9 +245,12 @@ func (s *daemonSuite) TestWrongExtension(c *C) {
 }
 
 func (s *daemonSuite) TestAddCommand(c *C) {
+	ctx := context.Background()
 	const endpoint = "/v1/addedendpoint"
 	var handler fakeHandler
 	getCallback := func(c *Command, r *http.Request, s *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		handler.cmd = c
 		return &handler
 	}
@@ -253,7 +265,7 @@ func (s *daemonSuite) TestAddCommand(c *C) {
 		API = API[:len(API)-1]
 	}()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 	defer d.Stop(nil)
@@ -266,12 +278,15 @@ func (s *daemonSuite) TestAddCommand(c *C) {
 }
 
 func (s *daemonSuite) TestPathPrefix(c *C) {
+	ctx := context.Background()
 	const endpoint = "/v1/prefix"
 	var handler fakeHandler
 	command := Command{
 		PathPrefix: endpoint,
 		ReadAccess: OpenAccess{},
 		GET: func(cmd *Command, req *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(req.Context(), "ResponseFunc")
+			defer traceTask.End()
 			handler.cmd = cmd
 			return &handler
 		},
@@ -279,7 +294,7 @@ func (s *daemonSuite) TestPathPrefix(c *C) {
 	API = append(API, &command)
 	defer func() { API = API[:len(API)-1] }()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 	defer d.Stop(nil)
@@ -293,9 +308,10 @@ func (s *daemonSuite) TestPathPrefix(c *C) {
 }
 
 func (s *daemonSuite) TestExplicitPaths(c *C) {
+	ctx := context.Background()
 	s.socketPath = filepath.Join(c.MkDir(), "custom.socket")
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 	defer d.Stop(nil)
@@ -306,11 +322,14 @@ func (s *daemonSuite) TestExplicitPaths(c *C) {
 }
 
 func (s *daemonSuite) TestCommandMethodDispatch(c *C) {
+	ctx := context.Background()
 	fakeUserAgent := "some-agent-talking-to-pebble/1.0"
 
-	cmd := &Command{d: s.newDaemon(c)}
+	cmd := &Command{d: s.newDaemon(ctx, c)}
 	handler := &fakeHandler{cmd: cmd}
 	rf := func(innerCmd *Command, req *http.Request, user *UserState) Response {
+		_, traceTask := trace.NewTask(req.Context(), "ResponseFunc")
+		defer traceTask.End()
 		c.Assert(cmd, Equals, innerCmd)
 		return handler
 	}
@@ -348,14 +367,16 @@ func (s *daemonSuite) TestCommandMethodDispatch(c *C) {
 }
 
 func (s *daemonSuite) TestCommandRestartingState(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	cmd := &Command{d: d, ReadAccess: OpenAccess{}}
-	cmd.GET = func(*Command, *http.Request, *UserState) Response {
+	cmd.GET = func(_ *Command, r *http.Request, _ *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		return SyncResponse(nil)
 	}
-
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=0;socket=;"
@@ -394,13 +415,16 @@ func (s *daemonSuite) TestCommandRestartingState(c *C) {
 }
 
 func (s *daemonSuite) TestFillsWarnings(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	cmd := &Command{d: d, ReadAccess: OpenAccess{}}
-	cmd.GET = func(*Command, *http.Request, *UserState) Response {
+	cmd.GET = func(_ *Command, r *http.Request, _ *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		return SyncResponse(nil)
 	}
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=0;socket=;"
@@ -435,8 +459,10 @@ type accessCheckerTestCase struct {
 	read, write    AccessChecker
 }
 
-func (s *daemonSuite) testAccessChecker(c *C, tests []accessCheckerTestCase, remoteAddr string) {
-	d := s.newDaemon(c)
+func (s *daemonSuite) testAccessChecker(ctx context.Context, c *C, tests []accessCheckerTestCase, remoteAddr string) {
+	region := trace.StartRegion(ctx, "daemonSuite.testAccessChecker")
+	defer region.End()
+	d := s.newDaemon(ctx, c)
 
 	// Add some named identities for testing with.
 	identitiesMgr := d.overlord.IdentitiesManager()
@@ -459,6 +485,8 @@ func (s *daemonSuite) testAccessChecker(c *C, tests []accessCheckerTestCase, rem
 	c.Assert(err, IsNil)
 
 	responseFunc := func(c *Command, r *http.Request, s *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		return SyncResponse(true)
 	}
 
@@ -493,6 +521,7 @@ func (s *daemonSuite) testAccessChecker(c *C, tests []accessCheckerTestCase, rem
 }
 
 func (s *daemonSuite) TestOpenAccess(c *C) {
+	ctx := context.Background()
 	tests := []accessCheckerTestCase{{
 		get:   http.StatusOK,
 		put:   http.StatusOK,
@@ -531,11 +560,12 @@ func (s *daemonSuite) TestOpenAccess(c *C) {
 		write: AdminAccess{},
 	}}
 
-	s.testAccessChecker(c, tests, "")
-	s.testAccessChecker(c, tests, "pid=100;uid=3;socket=;") // untrusteduser
+	s.testAccessChecker(ctx, c, tests, "")
+	s.testAccessChecker(ctx, c, tests, "pid=100;uid=3;socket=;") // untrusteduser
 }
 
 func (s *daemonSuite) TestUserAccess(c *C) {
+	ctx := context.Background()
 	tests := []accessCheckerTestCase{{
 		get:   http.StatusOK,
 		put:   http.StatusOK,
@@ -574,11 +604,12 @@ func (s *daemonSuite) TestUserAccess(c *C) {
 		write: AdminAccess{},
 	}}
 
-	s.testAccessChecker(c, tests, "pid=100;uid=42;socket=;")
-	s.testAccessChecker(c, tests, "pid=100;uid=2;socket=;") // readuser
+	s.testAccessChecker(ctx, c, tests, "pid=100;uid=42;socket=;")
+	s.testAccessChecker(ctx, c, tests, "pid=100;uid=2;socket=;") // readuser
 }
 
 func (s *daemonSuite) TestAdminAccess(c *C) {
+	ctx := context.Background()
 	tests := []accessCheckerTestCase{{
 		get:   http.StatusOK,
 		put:   http.StatusOK,
@@ -617,26 +648,27 @@ func (s *daemonSuite) TestAdminAccess(c *C) {
 		write: AdminAccess{},
 	}}
 
-	s.testAccessChecker(c, tests, "pid=100;uid=0;socket=;")
-	s.testAccessChecker(c, tests, "pid=100;uid=1;socket=;") // adminuser
-	s.testAccessChecker(c, tests, fmt.Sprintf("pid=100;uid=%d;socket=;", os.Getuid()))
+	s.testAccessChecker(ctx, c, tests, "pid=100;uid=0;socket=;")
+	s.testAccessChecker(ctx, c, tests, "pid=100;uid=1;socket=;") // adminuser
+	s.testAccessChecker(ctx, c, tests, fmt.Sprintf("pid=100;uid=%d;socket=;", os.Getuid()))
 }
 
 func (s *daemonSuite) TestDefaultUcredUsers(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	var userSeen *UserState
 	cmd := &Command{
 		d: d,
-		GET: func(_ *Command, _ *http.Request, u *UserState) Response {
+		GET: func(_ *Command, r *http.Request, u *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			userSeen = u
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Admin access for UID 0.
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=0;socket=;"
@@ -678,7 +710,8 @@ func (s *daemonSuite) TestDefaultUcredUsers(c *C) {
 }
 
 func (s *daemonSuite) TestAddRoutes(c *C) {
-	_ = s.newDaemon(c)
+	ctx := context.Background()
+	_ = s.newDaemon(ctx, c)
 
 	expected := make([]string, len(API))
 	for i, v := range API {
@@ -727,7 +760,8 @@ func (l *witnessAcceptListener) Close() error {
 }
 
 func (s *daemonSuite) TestStartStop(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	l1, err := net.Listen("tcp", "127.0.0.1:0")
 	c.Assert(err, IsNil)
@@ -754,7 +788,8 @@ func (s *daemonSuite) TestStartStop(c *C) {
 }
 
 func (s *daemonSuite) TestRestartWiring(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	c.Assert(err, IsNil)
@@ -790,7 +825,8 @@ func (s *daemonSuite) TestRestartWiring(c *C) {
 }
 
 func (s *daemonSuite) TestGracefulStop(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	responding := make(chan struct{})
 	doRespond := make(chan bool, 1)
@@ -856,7 +892,8 @@ func (s *daemonSuite) TestGracefulStop(c *C) {
 }
 
 func (s *daemonSuite) TestShutdownClosesListenersBeforeOverlord(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	generalL, err := net.Listen("tcp", "127.0.0.1:0")
 	c.Assert(err, IsNil)
@@ -886,7 +923,8 @@ func (s *daemonSuite) TestShutdownClosesListenersBeforeOverlord(c *C) {
 }
 
 func (s *daemonSuite) TestRestartSystemWiring(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	c.Assert(err, IsNil)
@@ -1013,6 +1051,7 @@ func makeDaemonListeners(c *C, d *Daemon) {
 // a sigterm (from e.g. systemd) is handled when it arrives before
 // stop is fully done.
 func (s *daemonSuite) TestRestartShutdownWithSigtermInBetween(c *C) {
+	ctx := context.Background()
 	oldRebootNoticeWait := rebootNoticeWait
 	defer func() {
 		rebootNoticeWait = oldRebootNoticeWait
@@ -1022,7 +1061,7 @@ func (s *daemonSuite) TestRestartShutdownWithSigtermInBetween(c *C) {
 	cmd := testutil.FakeCommand(c, "shutdown", "")
 	defer cmd.Restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	makeDaemonListeners(c, d)
 
 	c.Assert(d.Start(), IsNil)
@@ -1042,6 +1081,7 @@ func (s *daemonSuite) TestRestartShutdownWithSigtermInBetween(c *C) {
 // This test tests that when there is a shutdown we close the sigterm
 // handler so that systemd can kill pebble.
 func (s *daemonSuite) TestRestartShutdown(c *C) {
+	ctx := context.Background()
 	oldRebootNoticeWait := rebootNoticeWait
 	oldRebootWaitTimeout := rebootWaitTimeout
 	defer func() {
@@ -1054,7 +1094,7 @@ func (s *daemonSuite) TestRestartShutdown(c *C) {
 	cmd := testutil.FakeCommand(c, "shutdown", "")
 	defer cmd.Restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	makeDaemonListeners(c, d)
 
 	c.Assert(d.Start(), IsNil)
@@ -1074,6 +1114,7 @@ func (s *daemonSuite) TestRestartShutdown(c *C) {
 }
 
 func (s *daemonSuite) TestRestartExpectedRebootIsMissing(c *C) {
+	ctx := context.Background()
 	curBootID, err := osutil.BootID()
 	c.Assert(err, IsNil)
 
@@ -1093,7 +1134,7 @@ func (s *daemonSuite) TestRestartExpectedRebootIsMissing(c *C) {
 	cmd := testutil.FakeCommand(c, "shutdown", "")
 	defer cmd.Restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	c.Check(d.overlord, IsNil)
 	c.Check(d.rebootIsMissing, Equals, true)
 
@@ -1125,6 +1166,7 @@ func (s *daemonSuite) TestRestartExpectedRebootIsMissing(c *C) {
 }
 
 func (s *daemonSuite) TestRestartExpectedRebootOK(c *C) {
+	ctx := context.Background()
 	fakeState := fmt.Appendf(nil, `{"data":{"patch-level":%d,"patch-sublevel":%d,"some":"data","system-restart-from-boot-id":%q,"daemon-system-restart-at":"%s"},"changes":null,"tasks":null,"last-change-id":0,"last-task-id":0,"last-lane-id":0}`, patch.Level, patch.Sublevel, "boot-id-0", time.Now().UTC().Format(time.RFC3339))
 	err := os.WriteFile(s.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
@@ -1132,7 +1174,7 @@ func (s *daemonSuite) TestRestartExpectedRebootOK(c *C) {
 	cmd := testutil.FakeCommand(c, "shutdown", "")
 	defer cmd.Restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	c.Assert(d.overlord, NotNil)
 
 	st := d.overlord.State()
@@ -1145,6 +1187,7 @@ func (s *daemonSuite) TestRestartExpectedRebootOK(c *C) {
 }
 
 func (s *daemonSuite) TestRestartExpectedRebootGiveUp(c *C) {
+	ctx := context.Background()
 	// we give up trying to restart the system after 3 retry attempts
 	curBootID, err := osutil.BootID()
 	c.Assert(err, IsNil)
@@ -1156,7 +1199,7 @@ func (s *daemonSuite) TestRestartExpectedRebootGiveUp(c *C) {
 	cmd := testutil.FakeCommand(c, "shutdown", "")
 	defer cmd.Restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	c.Assert(d.overlord, NotNil)
 
 	st := d.overlord.State()
@@ -1170,6 +1213,7 @@ func (s *daemonSuite) TestRestartExpectedRebootGiveUp(c *C) {
 }
 
 func (s *daemonSuite) TestRestartIntoSocketModeNoNewChanges(c *C) {
+	ctx := context.Background()
 	notifySocket := filepath.Join(c.MkDir(), "notify.socket")
 	os.Setenv("NOTIFY_SOCKET", notifySocket)
 	defer os.Setenv("NOTIFY_SOCKET", "")
@@ -1177,14 +1221,14 @@ func (s *daemonSuite) TestRestartIntoSocketModeNoNewChanges(c *C) {
 	restore := standby.FakeStandbyWait(5 * time.Millisecond)
 	defer restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	makeDaemonListeners(c, d)
 
 	c.Assert(d.Start(), IsNil)
 
 	// pretend some ensure happened
 	for range 5 {
-		c.Check(d.overlord.StateEngine().Ensure(), IsNil)
+		c.Check(d.overlord.StateEngine().Ensure(ctx), IsNil)
 		time.Sleep(5 * time.Millisecond)
 	}
 
@@ -1205,13 +1249,14 @@ func (s *daemonSuite) TestRestartIntoSocketModeNoNewChanges(c *C) {
 }
 
 func (s *daemonSuite) TestRestartIntoSocketModePendingChanges(c *C) {
+	ctx := context.Background()
 	os.Setenv("NOTIFY_SOCKET", c.MkDir())
 	defer os.Setenv("NOTIFY_SOCKET", "")
 
 	restore := standby.FakeStandbyWait(5 * time.Millisecond)
 	defer restore()
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	makeDaemonListeners(c, d)
 
 	st := d.overlord.State()
@@ -1219,7 +1264,7 @@ func (s *daemonSuite) TestRestartIntoSocketModePendingChanges(c *C) {
 	c.Assert(d.Start(), IsNil)
 	// pretend some ensure happened
 	for range 5 {
-		c.Check(d.overlord.StateEngine().Ensure(), IsNil)
+		c.Check(d.overlord.StateEngine().Ensure(ctx), IsNil)
 		time.Sleep(5 * time.Millisecond)
 	}
 
@@ -1248,6 +1293,7 @@ func (s *daemonSuite) TestRestartIntoSocketModePendingChanges(c *C) {
 }
 
 func (s *daemonSuite) TestRestartServiceFailure(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, `
 services:
     test1:
@@ -1255,7 +1301,7 @@ services:
         command: /bin/sh -c 'sleep 1.5; exit 1'
         on-failure: shutdown
 `)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	err := d.Init()
 	c.Assert(err, IsNil)
 	c.Assert(d.Start(), IsNil)
@@ -1296,6 +1342,7 @@ services:
 }
 
 func (s *daemonSuite) TestRebootExternal(c *C) {
+	ctx := context.Background()
 	oldRebootWaitTimeout := rebootWaitTimeout
 	defer func() {
 		rebootWaitTimeout = oldRebootWaitTimeout
@@ -1313,7 +1360,7 @@ func (s *daemonSuite) TestRebootExternal(c *C) {
 	SetRebootMode(ExternalMode)
 	defer SetRebootMode(SystemdMode)
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	makeDaemonListeners(c, d)
 	c.Assert(d.Start(), IsNil)
 
@@ -1370,12 +1417,17 @@ func doTestReq(c *C, cmd *Command, method string) *httptest.ResponseRecorder {
 }
 
 func (s *daemonSuite) TestDegradedModeReply(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 	cmd := &Command{d: d, ReadAccess: OpenAccess{}, WriteAccess: OpenAccess{}}
-	cmd.GET = func(*Command, *http.Request, *UserState) Response {
+	cmd.GET = func(_ *Command, r *http.Request, _ *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		return SyncResponse(nil)
 	}
-	cmd.POST = func(*Command, *http.Request, *UserState) Response {
+	cmd.POST = func(_ *Command, r *http.Request, _ *UserState) Response {
+		_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+		defer traceTask.End()
 		return SyncResponse(nil)
 	}
 
@@ -1400,11 +1452,12 @@ func (s *daemonSuite) TestDegradedModeReply(c *C) {
 }
 
 func (s *daemonSuite) TestHTTPAPI(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
 	s.httpAddress = ":0" // Go will choose port (use listener.Addr() to find it)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 
@@ -1455,6 +1508,7 @@ func (s *daemonSuite) TestHTTPAPI(c *C) {
 }
 
 func (s *daemonSuite) TestStopRunning(c *C) {
+	ctx := context.Background()
 	// Start the daemon.
 	writeTestLayer(s.pebbleDir, `
 services:
@@ -1462,7 +1516,7 @@ services:
         override: replace
         command: sleep 10
 `)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	err := d.Init()
 	c.Assert(err, IsNil)
 	c.Assert(d.Start(), IsNil)
@@ -1514,6 +1568,7 @@ services:
 }
 
 func (s *daemonSuite) TestStopWithinOkayDelay(c *C) {
+	ctx := context.Background()
 	// Start the daemon.
 	writeTestLayer(s.pebbleDir, `
 services:
@@ -1521,7 +1576,7 @@ services:
         override: replace
         command: sleep 10
 `)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	err := d.Init()
 	c.Assert(err, IsNil)
 	c.Assert(d.Start(), IsNil)
@@ -1600,7 +1655,8 @@ func (s *daemonSuite) TestWritesRequireAdminAccess(c *C) {
 }
 
 func (s *daemonSuite) TestAPIAccessLevels(c *C) {
-	_ = s.newDaemon(c)
+	ctx := context.Background()
+	_ = s.newDaemon(ctx, c)
 
 	tests := []struct {
 		method string
@@ -1695,10 +1751,11 @@ func (s *daemonSuite) TestAPIAccessLevels(c *C) {
 }
 
 func (s *daemonSuite) TestSecurityLoggingAuthzFail(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	_ = s.newDaemon(c)
+	_ = s.newDaemon(ctx, c)
 
 	request, err := http.NewRequestWithContext(
 		context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket),
@@ -1961,7 +2018,8 @@ func (t *transportTypeSuite) TestTransportTypeContext(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateLocal(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	// Set up a Local identity.
 	identitiesMgr := d.overlord.IdentitiesManager()
@@ -1980,14 +2038,14 @@ func (s *daemonSuite) TestServeHTTPUserStateLocal(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Make request with the Local user's UID.
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=1000;socket=;"
@@ -2009,7 +2067,8 @@ func (s *daemonSuite) TestServeHTTPUserStateLocal(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateUIDOnly(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 	// Don't set up any named identities, so it falls back to UID-only
 
 	// Capture the UserState passed to the response function.
@@ -2017,14 +2076,14 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnly(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Make request with just a UID (not root, not daemon UID)
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=5000;socket=;"
@@ -2042,7 +2101,8 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnly(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyRoot(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 	// Don't set up any named identities, so it falls back to UID-only
 
 	// Capture the UserState passed to the response function.
@@ -2050,14 +2110,14 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyRoot(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Make request as root (UID 0).
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "pid=100;uid=0;socket=;"
@@ -2075,7 +2135,8 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyRoot(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyDaemonUID(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 	// Don't set up any named identities, so it falls back to UID-only
 
 	// Capture the UserState passed to the response function.
@@ -2083,6 +2144,8 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyDaemonUID(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
@@ -2091,7 +2154,7 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyDaemonUID(c *C) {
 
 	// Make request as the daemon's UID.
 	daemonUID := uint32(os.Getuid())
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = fmt.Sprintf("pid=100;uid=%d;socket=;", daemonUID)
@@ -2109,7 +2172,8 @@ func (s *daemonSuite) TestServeHTTPUserStateUIDOnlyDaemonUID(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateBasicUnixSocket(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	// Set up a Basic auth identity with a hashed password.
 	// Generate sha512-crypt hash for password "test".
@@ -2133,14 +2197,14 @@ func (s *daemonSuite) TestServeHTTPUserStateBasicUnixSocket(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Make request with Basic auth credentials over Unix Socket.
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeUnixSocket)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.SetBasicAuth("basicuser", "test")
@@ -2158,7 +2222,8 @@ func (s *daemonSuite) TestServeHTTPUserStateBasicUnixSocket(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateBasicHTTP(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	// Set up a Basic auth identity with a hashed password.
 	// Generate sha512-crypt hash for password "test".
@@ -2182,14 +2247,14 @@ func (s *daemonSuite) TestServeHTTPUserStateBasicHTTP(c *C) {
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: MetricsAccess{},
 	}
-
-	// Make request with Basic auth credentials over HTTP (not HTTPS).
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeHTTP)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeHTTP)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.SetBasicAuth("basicuser", "test")
@@ -2207,7 +2272,8 @@ func (s *daemonSuite) TestServeHTTPUserStateBasicHTTP(c *C) {
 }
 
 func (s *daemonSuite) TestServeHTTPUserStateCert(c *C) {
-	d := s.newDaemon(c)
+	ctx := context.Background()
+	d := s.newDaemon(ctx, c)
 
 	// Create a test certificate.
 	certPEM := `-----BEGIN CERTIFICATE-----
@@ -2242,14 +2308,14 @@ jwXVTUH4HLpbhK0RAaEPOL4h5jm36CrWTkxzpbdCrIu4NgPLQKJ6Cw==
 	cmd := &Command{
 		d: d,
 		GET: func(c *Command, r *http.Request, user *UserState) Response {
+			_, traceTask := trace.NewTask(r.Context(), "ResponseFunc")
+			defer traceTask.End()
 			capturedUser = user
 			return SyncResponse(true)
 		},
 		ReadAccess: UserAccess{},
 	}
-
-	// Make request with mTLS client certificate.
-	ctx := context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeHTTPS)
+	ctx = context.WithValue(context.Background(), TransportTypeKey{}, TransportTypeHTTPS)
 	req, err := http.NewRequestWithContext(ctx, "GET", "", nil)
 	c.Assert(err, IsNil)
 	req.RemoteAddr = "192.168.1.100:8443"

@@ -15,12 +15,14 @@
 package overlord_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/trace"
 	"syscall"
 	"testing"
 	"time"
@@ -81,10 +83,11 @@ func (ovs *overlordSuite) TearDownTest(c *C) {
 }
 
 func (ovs *overlordSuite) TestNew(c *C) {
+	ctx := context.Background()
 	restore := patch.Fake(42, 2, nil)
 	defer restore()
 
-	o, _ := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, _ := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 
 	c.Check(o.StateEngine(), NotNil)
@@ -108,10 +111,11 @@ func (ovs *overlordSuite) TestNew(c *C) {
 }
 
 func (ovs *overlordSuite) TestNewInMemoryBackend(c *C) {
+	ctx := context.Background()
 	restore := patch.Fake(42, 2, nil)
 	defer restore()
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir, Persist: overlord.PersistNever})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, Persist: overlord.PersistNever})
 	c.Assert(err, IsNil)
 	defer o.Stop()
 	c.Check(o, NotNil)
@@ -137,6 +141,7 @@ func (ovs *overlordSuite) TestNewInMemoryBackend(c *C) {
 }
 
 func (ovs *overlordSuite) TestNewWithGoodState(c *C) {
+	ctx := context.Background()
 	fakeState := fmt.Appendf(nil, `{
 		"data": {"patch-level": %d, "patch-sublevel": %d, "patch-sublevel-last-version": %q, "some": "data", "pairing-details": {"paired": false}},
 		"changes": null,
@@ -149,7 +154,7 @@ func (ovs *overlordSuite) TestNewWithGoodState(c *C) {
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	c.Assert(err, IsNil)
 	defer o.Stop()
 
@@ -174,15 +179,17 @@ func (ovs *overlordSuite) TestNewWithGoodState(c *C) {
 }
 
 func (ovs *overlordSuite) TestNewWithInvalidState(c *C) {
+	ctx := context.Background()
 	fakeState := []byte(``)
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
 
-	_, err = overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	_, err = overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	c.Assert(err, ErrorMatches, "cannot read state: EOF")
 }
 
 func (ovs *overlordSuite) TestNewWithPatches(c *C) {
+	ctx := context.Background()
 	p := func(s *state.State) error {
 		s.Set("patched", true)
 		return nil
@@ -197,7 +204,7 @@ func (ovs *overlordSuite) TestNewWithPatches(c *C) {
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -237,7 +244,9 @@ func (wm *witnessManager) StartUp() error {
 	return nil
 }
 
-func (wm *witnessManager) Ensure() error {
+func (wm *witnessManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "witnessManager.Ensure")
+	defer region.End()
 	if wm.expectedEnsure--; wm.expectedEnsure == 0 {
 		close(wm.ensureCalled)
 		return nil
@@ -249,7 +258,8 @@ func (wm *witnessManager) Ensure() error {
 }
 
 func (ovs *overlordSuite) TestTrivialRunAndStop(c *C) {
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	ctx := context.Background()
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -263,7 +273,8 @@ func (ovs *overlordSuite) TestTrivialRunAndStop(c *C) {
 }
 
 func (ovs *overlordSuite) TestUnknownTasks(c *C) {
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	ctx := context.Background()
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -276,7 +287,7 @@ func (ovs *overlordSuite) TestUnknownTasks(c *C) {
 	chg.AddTask(t)
 
 	st.Unlock()
-	err = o.Settle(1 * time.Second)
+	err = o.Settle(ctx, 1*time.Second)
 	st.Lock()
 	c.Assert(err, IsNil)
 
@@ -284,9 +295,10 @@ func (ovs *overlordSuite) TestUnknownTasks(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopRunAndStop(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Millisecond)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	witness := &witnessManager{
@@ -317,9 +329,10 @@ func (ovs *overlordSuite) TestEnsureLoopRunAndStop(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBeforeImmediate(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	ensure := func(s *state.State) error {
@@ -348,9 +361,10 @@ func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBeforeImmediate(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBefore(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	ensure := func(s *state.State) error {
@@ -379,9 +393,10 @@ func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBefore(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureBeforeSleepy(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	ensure := func(s *state.State) error {
@@ -412,9 +427,10 @@ func (ovs *overlordSuite) TestEnsureBeforeSleepy(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureBeforeLater(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	ensure := func(s *state.State) error {
@@ -444,9 +460,10 @@ func (ovs *overlordSuite) TestEnsureBeforeLater(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBeforeOutsideEnsure(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	ch := make(chan struct{})
@@ -484,9 +501,10 @@ func (ovs *overlordSuite) TestEnsureLoopMediatedEnsureBeforeOutsideEnsure(c *C) 
 }
 
 func (ovs *overlordSuite) TestEnsureLoopPrune(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakePruneInterval(200*time.Millisecond, 1000*time.Millisecond, 1000*time.Millisecond)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	st := o.State()
@@ -545,9 +563,10 @@ func (ovs *overlordSuite) TestEnsureLoopPrune(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopPruneRunsMultipleTimes(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakePruneInterval(100*time.Millisecond, 1000*time.Millisecond, 1*time.Hour)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	// create two changes, one that can be pruned now, one in progress
@@ -588,11 +607,12 @@ func (ovs *overlordSuite) TestEnsureLoopPruneRunsMultipleTimes(c *C) {
 }
 
 func (ovs *overlordSuite) TestOverlordStartUpSetsStartOfOperation(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakePruneInterval(100*time.Millisecond, 1000*time.Millisecond, 1*time.Hour)
 	defer restoreIntv()
 
 	// use real overlord, we need device manager to be there
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -612,16 +632,19 @@ func (ovs *overlordSuite) TestOverlordStartUpSetsStartOfOperation(c *C) {
 }
 
 func (ovs *overlordSuite) TestEnsureLoopPruneDoesntAbortShortlyAfterStartOfOperation(c *C) {
+	ctx := context.Background()
 	w, restoreTicker := fakePruneTicker()
 	defer restoreTicker()
 
 	// use real overlord, we need device manager to be there
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
 	// avoid immediate transition to Done due to unknown kind
-	o.TaskRunner().AddHandler("bar", func(t *state.Task, _ *tomb.Tomb) error {
+	o.TaskRunner().AddHandler("bar", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "bar")
+		defer region.End()
 		return &state.Retry{}
 	}, nil)
 
@@ -661,6 +684,7 @@ func (ovs *overlordSuite) TestEnsureLoopPruneDoesntAbortShortlyAfterStartOfOpera
 }
 
 func (ovs *overlordSuite) TestEnsureLoopPruneAbortsOld(c *C) {
+	ctx := context.Background()
 	// Ensure interval is not relevant for this test
 	restoreEnsureIntv := overlord.FakeEnsureInterval(10 * time.Hour)
 	defer restoreEnsureIntv()
@@ -669,12 +693,14 @@ func (ovs *overlordSuite) TestEnsureLoopPruneAbortsOld(c *C) {
 	defer restoreTicker()
 
 	// use real overlord, we need device manager to be there
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
 	// avoid immediate transition to Done due to having unknown kind
-	o.TaskRunner().AddHandler("bar", func(t *state.Task, _ *tomb.Tomb) error {
+	o.TaskRunner().AddHandler("bar", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "bar")
+		defer region.End()
 		return &state.Retry{}
 	}, nil)
 
@@ -722,10 +748,11 @@ func (ovs *overlordSuite) TestEnsureLoopPruneAbortsOld(c *C) {
 }
 
 func (ovs *overlordSuite) TestCheckpoint(c *C) {
+	ctx := context.Background()
 	oldUmask := syscall.Umask(0)
 	defer syscall.Umask(oldUmask)
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -748,42 +775,54 @@ type sampleManager struct {
 func newSampleManager(s *state.State, runner *state.TaskRunner) *sampleManager {
 	sm := &sampleManager{}
 
-	runner.AddHandler("runMgr1", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddHandler("runMgr1", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgr1")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
 		s.Set("runMgr1Mark", 1)
 		return nil
 	}, nil)
-	runner.AddHandler("runMgr2", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddHandler("runMgr2", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgr2")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
 		s.Set("runMgr2Mark", 1)
 		return nil
 	}, nil)
-	runner.AddHandler("runMgrEnsureBefore", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddHandler("runMgrEnsureBefore", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgrEnsureBefore")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
 		s.EnsureBefore(20 * time.Millisecond)
 		return nil
 	}, nil)
-	runner.AddHandler("runMgrForever", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddHandler("runMgrForever", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgrForever")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
 		s.EnsureBefore(20 * time.Millisecond)
 		return &state.Retry{}
 	}, nil)
-	runner.AddHandler("runMgrWCleanup", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddHandler("runMgrWCleanup", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgrWCleanup")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
 		s.Set("runMgrWCleanupMark", 1)
 		return nil
 	}, nil)
-	runner.AddCleanup("runMgrWCleanup", func(t *state.Task, _ *tomb.Tomb) error {
+	runner.AddCleanup("runMgrWCleanup", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "runMgrWCleanup"+" cleanup")
+		defer region.End()
 		s := t.State()
 		s.Lock()
 		defer s.Unlock()
@@ -794,7 +833,9 @@ func newSampleManager(s *state.State, runner *state.TaskRunner) *sampleManager {
 	return sm
 }
 
-func (sm *sampleManager) Ensure() error {
+func (sm *sampleManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "sampleManager.Ensure")
+	defer region.End()
 	if sm.ensureCallback != nil {
 		sm.ensureCallback()
 	}
@@ -802,9 +843,10 @@ func (sm *sampleManager) Ensure() error {
 }
 
 func (ovs *overlordSuite) TestTrivialSettle(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(1 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	s := o.State()
@@ -822,7 +864,7 @@ func (ovs *overlordSuite) TestTrivialSettle(c *C) {
 	chg.AddTask(t1)
 
 	s.Unlock()
-	o.Settle(5 * time.Second)
+	o.Settle(ctx, 5*time.Second)
 	s.Lock()
 	c.Check(t1.Status(), Equals, state.DoneStatus)
 
@@ -832,9 +874,10 @@ func (ovs *overlordSuite) TestTrivialSettle(c *C) {
 }
 
 func (ovs *overlordSuite) TestSettleNotConverging(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(1 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	s := o.State()
@@ -852,17 +895,17 @@ func (ovs *overlordSuite) TestSettleNotConverging(c *C) {
 	chg.AddTask(t1)
 
 	s.Unlock()
-	err := o.Settle(250 * time.Millisecond)
+	err := o.Settle(ctx, 250*time.Millisecond)
 	s.Lock()
 
 	c.Check(err, ErrorMatches, `Settle is not converging`)
-
 }
 
 func (ovs *overlordSuite) TestSettleChain(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(1 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	s := o.State()
@@ -882,7 +925,7 @@ func (ovs *overlordSuite) TestSettleChain(c *C) {
 	chg.AddAll(state.NewTaskSet(t1, t2))
 
 	s.Unlock()
-	o.Settle(5 * time.Second)
+	o.Settle(ctx, 5*time.Second)
 	s.Lock()
 	c.Check(t1.Status(), Equals, state.DoneStatus)
 	c.Check(t2.Status(), Equals, state.DoneStatus)
@@ -895,9 +938,10 @@ func (ovs *overlordSuite) TestSettleChain(c *C) {
 }
 
 func (ovs *overlordSuite) TestSettleChainWCleanup(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(1 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	s := o.State()
@@ -917,7 +961,7 @@ func (ovs *overlordSuite) TestSettleChainWCleanup(c *C) {
 	chg.AddAll(state.NewTaskSet(t1, t2))
 
 	s.Unlock()
-	o.Settle(5 * time.Second)
+	o.Settle(ctx, 5*time.Second)
 	s.Lock()
 	c.Check(t1.Status(), Equals, state.DoneStatus)
 	c.Check(t2.Status(), Equals, state.DoneStatus)
@@ -933,9 +977,10 @@ func (ovs *overlordSuite) TestSettleChainWCleanup(c *C) {
 }
 
 func (ovs *overlordSuite) TestSettleExplicitEnsureBefore(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(1 * time.Minute)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 
 	s := o.State()
@@ -961,7 +1006,7 @@ func (ovs *overlordSuite) TestSettleExplicitEnsureBefore(c *C) {
 	chg.AddTask(t)
 
 	s.Unlock()
-	o.Settle(5 * time.Second)
+	o.Settle(ctx, 5*time.Second)
 	s.Lock()
 	c.Check(t.Status(), Equals, state.DoneStatus)
 
@@ -972,7 +1017,8 @@ func (ovs *overlordSuite) TestSettleExplicitEnsureBefore(c *C) {
 }
 
 func (ovs *overlordSuite) TestRequestRestartNoHandler(c *C) {
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	ctx := context.Background()
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -1004,9 +1050,10 @@ func (rb *testRestartHandler) RebootDidNotHappen(_ *state.State) error {
 }
 
 func (ovs *overlordSuite) TestRequestRestartHandler(c *C) {
+	ctx := context.Background()
 	rb := &testRestartHandler{}
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 
@@ -1020,13 +1067,14 @@ func (ovs *overlordSuite) TestRequestRestartHandler(c *C) {
 }
 
 func (ovs *overlordSuite) TestVerifyRebootNoPendingReboot(c *C) {
+	ctx := context.Background()
 	fakeState := fmt.Appendf(nil, `{"data":{"patch-level":%d,"patch-sublevel":%d,"some":"data","refresh-privacy-key":"0123456789ABCDEF"},"changes":null,"tasks":null,"last-change-id":0,"last-task-id":0,"last-lane-id":0}`, patch.Level, patch.Sublevel)
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
 
 	rb := &testRestartHandler{}
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	c.Assert(err, IsNil)
 	defer o.Stop()
 
@@ -1034,13 +1082,14 @@ func (ovs *overlordSuite) TestVerifyRebootNoPendingReboot(c *C) {
 }
 
 func (ovs *overlordSuite) TestVerifyRebootOK(c *C) {
+	ctx := context.Background()
 	fakeState := fmt.Appendf(nil, `{"data":{"patch-level":%d,"patch-sublevel":%d,"some":"data","refresh-privacy-key":"0123456789ABCDEF","system-restart-from-boot-id":%q},"changes":null,"tasks":null,"last-change-id":0,"last-task-id":0,"last-lane-id":0}`, patch.Level, patch.Sublevel, "boot-id-prev")
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
 
 	rb := &testRestartHandler{}
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	c.Assert(err, IsNil)
 	defer o.Stop()
 
@@ -1048,6 +1097,7 @@ func (ovs *overlordSuite) TestVerifyRebootOK(c *C) {
 }
 
 func (ovs *overlordSuite) TestVerifyRebootOKButError(c *C) {
+	ctx := context.Background()
 	fakeState := fmt.Appendf(nil, `{"data":{"patch-level":%d,"patch-sublevel":%d,"some":"data","refresh-privacy-key":"0123456789ABCDEF","system-restart-from-boot-id":%q},"changes":null,"tasks":null,"last-change-id":0,"last-task-id":0,"last-lane-id":0}`, patch.Level, patch.Sublevel, "boot-id-prev")
 	err := os.WriteFile(ovs.statePath, fakeState, 0600)
 	c.Assert(err, IsNil)
@@ -1055,13 +1105,14 @@ func (ovs *overlordSuite) TestVerifyRebootOKButError(c *C) {
 	e := errors.New("boom")
 	rb := &testRestartHandler{rebootVerifiedErr: e}
 
-	_, err = overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	_, err = overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	c.Assert(err, Equals, e)
 
 	c.Check(rb.rebootState, Equals, "as-expected")
 }
 
 func (ovs *overlordSuite) TestVerifyRebootIsMissing(c *C) {
+	ctx := context.Background()
 	curBootID, err := osutil.BootID()
 	c.Assert(err, IsNil)
 
@@ -1071,7 +1122,7 @@ func (ovs *overlordSuite) TestVerifyRebootIsMissing(c *C) {
 
 	rb := &testRestartHandler{}
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	c.Assert(err, IsNil)
 	defer o.Stop()
 
@@ -1079,6 +1130,7 @@ func (ovs *overlordSuite) TestVerifyRebootIsMissing(c *C) {
 }
 
 func (ovs *overlordSuite) TestVerifyRebootIsMissingError(c *C) {
+	ctx := context.Background()
 	curBootID, err := osutil.BootID()
 	c.Assert(err, IsNil)
 
@@ -1089,16 +1141,17 @@ func (ovs *overlordSuite) TestVerifyRebootIsMissingError(c *C) {
 	e := errors.New("boom")
 	rb := &testRestartHandler{rebootVerifiedErr: e}
 
-	_, err = overlord.New(&overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
+	_, err = overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir, RestartHandler: rb})
 	c.Assert(err, Equals, e)
 
 	c.Check(rb.rebootState, Equals, "did-not-happen")
 }
 
 func (ovs *overlordSuite) TestOverlordCanStandby(c *C) {
+	ctx := context.Background()
 	restoreIntv := overlord.FakeEnsureInterval(10 * time.Millisecond)
 	defer restoreIntv()
-	o := overlord.Fake()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 	witness := &witnessManager{
 		state:          o.State(),
@@ -1125,7 +1178,8 @@ func (ovs *overlordSuite) TestOverlordCanStandby(c *C) {
 }
 
 func (ovs *overlordSuite) TestStartOfOperationTimeAlreadySet(c *C) {
-	o := overlord.Fake()
+	ctx := context.Background()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 	st := o.State()
 	st.Lock()
@@ -1140,7 +1194,8 @@ func (ovs *overlordSuite) TestStartOfOperationTimeAlreadySet(c *C) {
 }
 
 func (s *overlordSuite) TestStartOfOperationSetTime(c *C) {
-	o := overlord.Fake()
+	ctx := context.Background()
+	o := overlord.Fake(ctx)
 	defer o.Stop()
 	st := o.State()
 	st.Lock()
@@ -1179,20 +1234,22 @@ func executesWithinTimeout(fn func() error, timeout time.Duration) bool {
 }
 
 func (ovs *overlordSuite) TestOverlordStopDoesNotHang(c *C) {
+	ctx := context.Background()
 	timeout := 4 * time.Second
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 	c.Assert(executesWithinTimeout(o.Stop, timeout), Equals, true, Commentf("Overlord Stop() is hanging for an empty overlord. Call lasted more than timeout: %s", timeout))
 
-	fo := overlord.Fake()
+	fo := overlord.Fake(ctx)
 	defer fo.Stop()
 	c.Assert(executesWithinTimeout(fo.Stop, timeout), Equals, true, Commentf("Overlord Stop() is hanging for fake overlord. Call lasted more than timeout: %s", timeout))
 }
 
 func (ovs *overlordSuite) TestRacingLoopAndStop(c *C) {
-	o, err := overlord.New(&overlord.Options{PebbleDir: ovs.dir})
+	ctx := context.Background()
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: ovs.dir})
 	defer o.Stop()
 	c.Assert(err, IsNil)
 

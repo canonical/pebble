@@ -15,12 +15,14 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime/trace"
 	"time"
 
 	. "gopkg.in/check.v1"
@@ -239,19 +241,23 @@ func (s *healthSuite) TestChecksError(c *C) {
 // - https://github.com/canonical/pebble/issues/366
 // - https://bugs.launchpad.net/juju/+bug/2052517
 func (s *apiSuite) TestHealthStateLockNotHeldSuccess(c *C) {
-	s.testHealthStateLockNotHeld(c, "", false)
+	ctx := context.Background()
+	s.testHealthStateLockNotHeld(ctx, c, "", false)
 }
 
 func (s *apiSuite) TestHealthStateLockNotHeldError(c *C) {
-	s.testHealthStateLockNotHeld(c, "badlevel", true)
+	ctx := context.Background()
+	s.testHealthStateLockNotHeld(ctx, c, "badlevel", true)
 }
 
-func (s *apiSuite) testHealthStateLockNotHeld(c *C, level string, expectErr bool) {
+func (s *apiSuite) testHealthStateLockNotHeld(ctx context.Context, c *C, level string, expectErr bool) {
+	region := trace.StartRegion(ctx, "apiSuite.testHealthStateLockNotHeld")
+	defer region.End()
 	daemonOpts := &Options{
 		Dir:        s.pebbleDir,
 		SocketPath: s.pebbleDir + ".pebble.socket",
 	}
-	daemon, err := New(daemonOpts)
+	daemon, err := New(ctx, daemonOpts)
 	c.Assert(err, IsNil)
 	c.Assert(daemon.Init(), IsNil)
 	c.Assert(daemon.Start(), IsNil)
@@ -276,7 +282,7 @@ func (s *apiSuite) testHealthStateLockNotHeld(c *C, level string, expectErr bool
 		if err != nil {
 			return err
 		}
-		healthy, err := pebble.Health(&client.HealthOptions{
+		healthy, err := pebble.Health(ctx, &client.HealthOptions{
 			Level: client.CheckLevel(level),
 		})
 		if err != nil {

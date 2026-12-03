@@ -17,6 +17,7 @@ package overlord_test
 // test the various managers and their operation together through overlord
 
 import (
+	"context"
 	. "gopkg.in/check.v1"
 
 	"github.com/canonical/pebble/internals/overlord"
@@ -36,11 +37,12 @@ var (
 )
 
 func (s *mgrsSuite) SetUpTest(c *C) {
+	ctx := context.Background()
 	s.BaseTest.SetUpTest(c)
 
 	s.dir = c.MkDir()
 
-	o, err := overlord.New(&overlord.Options{PebbleDir: s.dir})
+	o, err := overlord.New(ctx, &overlord.Options{PebbleDir: s.dir})
 	c.Assert(err, IsNil)
 	err = o.StartUp()
 	c.Assert(err, IsNil)

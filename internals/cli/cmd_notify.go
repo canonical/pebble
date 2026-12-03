@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strings"
 	"time"
 
@@ -55,6 +57,8 @@ func init() {
 }
 
 func (cmd *cmdNotify) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdNotify.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -73,7 +77,7 @@ func (cmd *cmdNotify) Execute(args []string) error {
 		RepeatAfter: cmd.RepeatAfter,
 		Data:        data,
 	}
-	noticeId, err := cmd.client.Notify(&options)
+	noticeId, err := cmd.client.Notify(ctx, &options)
 	if err != nil {
 		return err
 	}

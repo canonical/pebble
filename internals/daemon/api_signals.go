@@ -17,6 +17,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"runtime/trace"
 )
 
 type signalsPayload struct {
@@ -25,6 +26,8 @@ type signalsPayload struct {
 }
 
 func v1PostSignals(c *Command, req *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(req.Context(), "v1PostSignals")
+	defer traceTask.End()
 	var payload signalsPayload
 	decoder := json.NewDecoder(req.Body)
 	if err := decoder.Decode(&payload); err != nil {

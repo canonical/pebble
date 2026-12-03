@@ -15,6 +15,7 @@
 package pairingstate_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -51,9 +52,10 @@ type pairingSuite struct {
 var _ = Suite(&pairingSuite{})
 
 func (ps *pairingSuite) SetUpTest(c *C) {
+	ctx := context.Background()
 	plan.RegisterSectionExtension(pairingstate.PairingField, &pairingstate.SectionExtension{})
 
-	ps.overlord = overlord.Fake()
+	ps.overlord = overlord.Fake(ctx)
 	ps.state = ps.overlord.State()
 	ps.overlord.Loop()
 }

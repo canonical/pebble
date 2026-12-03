@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"runtime/trace"
 	"sort"
 	"strings"
 	"sync"
@@ -69,13 +70,17 @@ func NewManager(s *state.State, runner *state.TaskRunner, planMgr *planstate.Pla
 	runner.AddHandler(performCheckKind, manager.doPerformCheck, nil)
 	runner.AddHandler(recoverCheckKind, manager.doRecoverCheck, nil)
 
-	runner.AddCleanup(performCheckKind, func(task *state.Task, tomb *tomb.Tomb) error {
+	runner.AddCleanup(performCheckKind, func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, performCheckKind+" cleanup")
+		defer region.End()
 		s.Lock()
 		defer s.Unlock()
 		s.Cache(performConfigKey{task.Change().ID()}, nil)
 		return nil
 	})
-	runner.AddCleanup(recoverCheckKind, func(task *state.Task, tomb *tomb.Tomb) error {
+	runner.AddCleanup(recoverCheckKind, func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, recoverCheckKind+" cleanup")
+		defer region.End()
 		s.Lock()
 		defer s.Unlock()
 		s.Cache(recoverConfigKey{task.Change().ID()}, nil)
@@ -90,7 +95,9 @@ func NewManager(s *state.State, runner *state.TaskRunner, planMgr *planstate.Pla
 	return manager
 }
 
-func (m *CheckManager) Ensure() error {
+func (m *CheckManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "CheckManager.Ensure")
+	defer region.End()
 	return nil
 }
 
@@ -643,6 +650,8 @@ func (m *CheckManager) Replan() {
 
 // RefreshCheck runs a check immediately.
 func (m *CheckManager) RefreshCheck(ctx context.Context, check *plan.Check) (*CheckInfo, error) {
+	region := trace.StartRegion(ctx, "CheckManager.RefreshCheck")
+	defer region.End()
 	m.checksLock.Lock()
 	data := m.ensureCheck(check.Name)
 	refresh := data.refresh

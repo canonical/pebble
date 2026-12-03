@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"runtime/trace"
 	"strconv"
 	"time"
 )
@@ -56,17 +57,27 @@ type LogEntry struct {
 }
 
 // Logs fetches previously-written logs from the given services.
-func (client *Client) Logs(opts *LogsOptions) error {
-	return client.logs(context.Background(), opts, false)
+func (client *Client) Logs(ctx context.Context, opts *LogsOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Logs")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Logs")
+	defer region.End()
+	return client.logs(ctx, opts, false)
 }
 
 // FollowLogs requests logs from the given services and follows them until the
 // context is cancelled.
 func (client *Client) FollowLogs(ctx context.Context, opts *LogsOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.FollowLogs")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.FollowLogs")
+	defer region.End()
 	return client.logs(ctx, opts, true)
 }
 
 func (client *Client) logs(ctx context.Context, opts *LogsOptions, follow bool) error {
+	region := trace.StartRegion(ctx, "Client.logs")
+	defer region.End()
 	if opts == nil {
 		opts = &LogsOptions{}
 	}
@@ -80,7 +91,7 @@ func (client *Client) logs(ctx context.Context, opts *LogsOptions, follow bool) 
 	if follow {
 		query.Set("follow", "true")
 	}
-	resp, err := client.Requester().Do(ctx, &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   RawRequest,
 		Method: "GET",
 		Path:   "/v1/logs",

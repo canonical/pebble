@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime/trace"
 	"strings"
 	"time"
 	"unicode"
@@ -320,7 +322,9 @@ func withDefaultRunOptions(opts *RunOptions) *RunOptions {
 	return &localOpts
 }
 
-func Run(options *RunOptions) error {
+func Run(ctx context.Context, options *RunOptions) error {
+	region := trace.StartRegion(ctx, "Run")
+	defer region.End()
 	localOptions := withDefaultRunOptions(options)
 
 	logger.SetLogger(localOptions.Logger)
@@ -380,7 +384,7 @@ func Run(options *RunOptions) error {
 	if err != nil {
 		return fmt.Errorf("cannot load CLI state: %w", err)
 	}
-	maybePresentWarnings(state.WarningsLastListed, cli.LatestWarningTime())
+	maybePresentWarnings(state.WarningsLastListed, cli.LatestWarningTime(ctx))
 
 	return nil
 }

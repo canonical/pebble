@@ -15,6 +15,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -51,7 +52,8 @@ GV6pXv511MycDg==
 `
 
 func (s *apiSuite) TestIdentities(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -122,10 +124,11 @@ func (s *apiSuite) TestIdentities(c *C) {
 }
 
 func (s *apiSuite) TestAddIdentities(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	s.daemon(c)
+	s.daemon(ctx, c)
 
 	jsonCert, err := json.Marshal(validPEMX509Cert)
 	c.Assert(err, IsNil)
@@ -198,7 +201,8 @@ func (s *apiSuite) TestAddIdentities(c *C) {
 }
 
 func (s *apiSuite) TestAddIdentitiesNull(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := `
 {
@@ -216,10 +220,11 @@ func (s *apiSuite) TestAddIdentitiesNull(c *C) {
 }
 
 func (s *apiSuite) TestUpdateIdentities(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	s.daemon(c)
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -280,7 +285,8 @@ func (s *apiSuite) TestUpdateIdentities(c *C) {
 }
 
 func (s *apiSuite) TestUpdateIdentitiesNull(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := `
 {
@@ -298,10 +304,11 @@ func (s *apiSuite) TestUpdateIdentitiesNull(c *C) {
 }
 
 func (s *apiSuite) TestReplaceIdentities(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	s.daemon(c)
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -364,10 +371,11 @@ func (s *apiSuite) TestReplaceIdentities(c *C) {
 }
 
 func (s *apiSuite) TestRemoveIdentities(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	s.daemon(c)
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -411,7 +419,8 @@ func (s *apiSuite) TestRemoveIdentities(c *C) {
 }
 
 func (s *apiSuite) TestRemoveIdentitiesNotNull(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := `
 {
@@ -434,7 +443,8 @@ func (s *apiSuite) TestRemoveIdentitiesNotNull(c *C) {
 }
 
 func (s *apiSuite) TestPostIdentitiesInvalidAction(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := `
 {
@@ -450,7 +460,8 @@ func (s *apiSuite) TestPostIdentitiesInvalidAction(c *C) {
 }
 
 func (s *apiSuite) TestUnmarshalErrors(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	// Marshal a certificate request to test valid PEM but invalid X.509.
 	jsonCertReq, err := json.Marshal(testPEMPKCS10Req)

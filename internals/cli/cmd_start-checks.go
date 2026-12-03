@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strings"
 
 	"github.com/canonical/go-flags"
@@ -50,6 +52,8 @@ func init() {
 }
 
 func (cmd cmdStartChecks) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdStartChecks.Execute")
+	defer traceTask.End()
 	if len(args) > 1 {
 		return ErrExtraArgs
 	}
@@ -57,7 +61,7 @@ func (cmd cmdStartChecks) Execute(args []string) error {
 	checkopts := client.ChecksActionOptions{
 		Names: cmd.Positional.Checks,
 	}
-	results, err := cmd.client.StartChecks(&checkopts)
+	results, err := cmd.client.StartChecks(ctx, &checkopts)
 	if err != nil {
 		return err
 	}

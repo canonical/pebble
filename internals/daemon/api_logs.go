@@ -22,6 +22,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"runtime/trace"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +45,9 @@ type serviceManager interface {
 	ServiceLogs(services []string, last int) (map[string]servicelog.Iterator, error)
 }
 
-func v1GetLogs(c *Command, _ *http.Request, _ *UserState) Response {
+func v1GetLogs(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetLogs")
+	defer traceTask.End()
 	return logsResponse{
 		svcMgr: overlordServiceManager(c.d.overlord),
 	}
@@ -125,11 +128,11 @@ func (r logsResponse) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // negative) from the given services to the encoder, merging the log streams
 // and ordering by timestamp. If follow is true, it then writes new logs as
 // they arrive until ctx is done.
-func streamLogs(
-	ctx context.Context, w io.Writer, enc *json.Encoder,
+func streamLogs(ctx context.Context, w io.Writer, enc *json.Encoder,
 	itsByName map[string]servicelog.Iterator,
-	numLogs int, follow bool,
-) error {
+	numLogs int, follow bool) error {
+	region := trace.StartRegion(ctx, "streamLogs")
+	defer region.End()
 	defer func() {
 		for _, it := range itsByName {
 			_ = it.Close()

@@ -15,7 +15,9 @@
 package cmdstate
 
 import (
+	"context"
 	"net/http"
+	"runtime/trace"
 	"sync"
 
 	"gopkg.in/tomb.v2"
@@ -37,7 +39,9 @@ func NewManager(runner *state.TaskRunner) *CommandManager {
 	runner.AddHandler("exec", manager.doExec, nil)
 
 	// Delete the in-memory execSetup object when the exec is done.
-	runner.AddCleanup("exec", func(task *state.Task, tomb *tomb.Tomb) error {
+	runner.AddCleanup("exec", func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "exec"+" cleanup")
+		defer region.End()
 		st := task.State()
 		st.Lock()
 		defer st.Unlock()
@@ -53,7 +57,9 @@ type execSetupKey struct {
 }
 
 // Ensure is part of the overlord.StateManager interface.
-func (m *CommandManager) Ensure() error {
+func (m *CommandManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "CommandManager.Ensure")
+	defer region.End()
 	return nil
 }
 

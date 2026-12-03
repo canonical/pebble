@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime/trace"
 )
 
 type SendSignalOptions struct {
@@ -27,7 +28,11 @@ type SendSignalOptions struct {
 }
 
 // SendSignal sends a signal to each of the specified services.
-func (client *Client) SendSignal(opts *SendSignalOptions) error {
+func (client *Client) SendSignal(ctx context.Context, opts *SendSignalOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.SendSignal")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.SendSignal")
+	defer region.End()
 	var body bytes.Buffer
 	payload := signalsPayload{
 		Signal:   opts.Signal,
@@ -37,7 +42,7 @@ func (client *Client) SendSignal(opts *SendSignalOptions) error {
 	if err != nil {
 		return fmt.Errorf("cannot encode JSON payload: %w", err)
 	}
-	_, err = client.Requester().Do(context.Background(), &RequestOptions{
+	_, err = client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/signals",

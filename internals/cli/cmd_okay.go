@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -53,6 +55,8 @@ func init() {
 }
 
 func (cmd *cmdOkay) Execute(args []string) error {
+	_, traceTask := trace.NewTask(context.Background(), "cmdOkay.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}

@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -31,8 +32,9 @@ import (
 )
 
 func (s *daemonSuite) TestHTTPSOpenAccess(c *C) {
+	ctx := context.Background()
 	s.httpsAddress = ":0" // Go will choose port (use listener.Addr() to find it)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 
@@ -88,8 +90,9 @@ func (s *daemonSuite) TestHTTPSOpenAccess(c *C) {
 }
 
 func (s *daemonSuite) TestHTTPSUserAccessFail(c *C) {
+	ctx := context.Background()
 	s.httpsAddress = ":0" // Go will choose port (use listener.Addr() to find it)
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 
@@ -136,6 +139,7 @@ func (s *daemonSuite) TestHTTPSUserAccessFail(c *C) {
 }
 
 func (s *daemonSuite) TestHTTPSUserAccessOK(c *C) {
+	ctx := context.Background()
 	s.httpsAddress = ":0" // Go will choose port (use listener.Addr() to find it)
 
 	// Write pairing configuration layer
@@ -145,7 +149,7 @@ pairing:
 `
 	writeTestLayer(s.pebbleDir, pairingLayer)
 
-	d := s.newDaemon(c)
+	d := s.newDaemon(ctx, c)
 	d.Init()
 	c.Assert(d.Start(), IsNil)
 

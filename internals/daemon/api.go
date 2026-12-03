@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"net/http"
+	"runtime/trace"
 	"strconv"
 
 	"github.com/canonical/pebble/internals/overlord"
@@ -132,6 +133,8 @@ var (
 )
 
 func v1SystemInfo(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1SystemInfo")
+	defer traceTask.End()
 	state := c.d.overlord.State()
 	state.Lock()
 	defer state.Unlock()

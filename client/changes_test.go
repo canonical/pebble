@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"time"
@@ -25,6 +26,7 @@ import (
 )
 
 func (cs *clientSuite) TestClientChange(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -36,7 +38,7 @@ func (cs *clientSuite) TestClientChange(c *check.C) {
   "tasks": [{"kind": "bar", "summary": "...", "status": "Do", "progress": {"done": 0, "total": 1}, "spawn-time": "2016-04-21T01:02:03Z", "ready-time": "2016-04-21T01:02:04Z"}]
 }}`
 
-	chg, err := cs.cli.Change("uno")
+	chg, err := cs.cli.Change(ctx, "uno")
 	c.Assert(err, check.IsNil)
 	c.Check(chg, check.DeepEquals, &client.Change{
 		ID:      "uno",
@@ -58,6 +60,7 @@ func (cs *clientSuite) TestClientChange(c *check.C) {
 }
 
 func (cs *clientSuite) TestClientWaitChange(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -69,7 +72,7 @@ func (cs *clientSuite) TestClientWaitChange(c *check.C) {
   "tasks": [{"kind": "bar", "summary": "...", "status": "Do", "progress": {"done": 0, "total": 1}, "spawn-time": "2016-04-21T01:02:03Z", "ready-time": "2016-04-21T01:02:04Z"}]
 }}`
 
-	chg, err := cs.cli.WaitChange("foo", nil)
+	chg, err := cs.cli.WaitChange(ctx, "foo", nil)
 	c.Assert(err, check.IsNil)
 	c.Assert(cs.req.URL.String(), check.Equals, "http://localhost/v1/changes/foo/wait")
 	c.Check(chg, check.DeepEquals, &client.Change{
@@ -91,16 +94,18 @@ func (cs *clientSuite) TestClientWaitChange(c *check.C) {
 }
 
 func (cs *clientSuite) TestClientWaitChangeTimeout(c *check.C) {
+	ctx := context.Background()
 	cs.err = fmt.Errorf(`timed out waiting for change`)
 	opts := &client.WaitChangeOptions{
 		Timeout: 30 * time.Second,
 	}
-	_, err := cs.cli.WaitChange("bar", opts)
+	_, err := cs.cli.WaitChange(ctx, "bar", opts)
 	c.Assert(cs.req.URL.String(), check.Equals, "http://localhost/v1/changes/bar/wait?timeout=30s")
 	c.Assert(err, check.ErrorMatches, `.*timed out waiting for change.*`)
 }
 
 func (cs *clientSuite) TestClientChangeData(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -110,7 +115,7 @@ func (cs *clientSuite) TestClientChangeData(c *check.C) {
   "data": {"n": 42}
 }}`
 
-	chg, err := cs.cli.Change("uno")
+	chg, err := cs.cli.Change(ctx, "uno")
 	c.Assert(err, check.IsNil)
 	var n int
 	err = chg.Get("n", &n)
@@ -122,6 +127,7 @@ func (cs *clientSuite) TestClientChangeData(c *check.C) {
 }
 
 func (cs *clientSuite) TestClientChangeRestartingState(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -132,14 +138,15 @@ func (cs *clientSuite) TestClientChangeRestartingState(c *check.C) {
  "maintenance": {"kind": "system-restart", "message": "system is restarting"}
 }`
 
-	chg, err := cs.cli.Change("uno")
+	chg, err := cs.cli.Change(ctx, "uno")
 	c.Check(chg, check.NotNil)
 	c.Check(chg.ID, check.Equals, "uno")
 	c.Check(err, check.IsNil)
-	c.Check(cs.cli.Maintenance(), check.ErrorMatches, `system is restarting`)
+	c.Check(cs.cli.Maintenance(ctx), check.ErrorMatches, `system is restarting`)
 }
 
 func (cs *clientSuite) TestClientChangeError(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -150,7 +157,7 @@ func (cs *clientSuite) TestClientChangeError(c *check.C) {
   "err": "error message"
 }}`
 
-	chg, err := cs.cli.Change("uno")
+	chg, err := cs.cli.Change(ctx, "uno")
 	c.Assert(err, check.IsNil)
 	c.Check(chg, check.DeepEquals, &client.Change{
 		ID:      "uno",
@@ -180,6 +187,7 @@ func (cs *clientSuite) TestClientChangesString(c *check.C) {
 }
 
 func (cs *clientSuite) TestClientChanges(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{
   "id":   "uno",
   "kind": "foo",
@@ -196,7 +204,7 @@ func (cs *clientSuite) TestClientChanges(c *check.C) {
 		{ServiceName: "foo"},
 		nil,
 	} {
-		chg, err := cs.cli.Changes(i)
+		chg, err := cs.cli.Changes(ctx, i)
 		c.Assert(err, check.IsNil)
 		c.Check(chg, check.DeepEquals, []*client.Change{{
 			ID:      "uno",
@@ -215,10 +223,10 @@ func (cs *clientSuite) TestClientChanges(c *check.C) {
 			}
 		}
 	}
-
 }
 
 func (cs *clientSuite) TestClientChangesData(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{
   "id":   "uno",
   "kind": "foo",
@@ -228,7 +236,7 @@ func (cs *clientSuite) TestClientChangesData(c *check.C) {
   "data": {"n": 42}
 }]}`
 
-	chgs, err := cs.cli.Changes(&client.ChangesOptions{Selector: client.ChangesAll})
+	chgs, err := cs.cli.Changes(ctx, &client.ChangesOptions{Selector: client.ChangesAll})
 	c.Assert(err, check.IsNil)
 
 	chg := chgs[0]
@@ -242,6 +250,7 @@ func (cs *clientSuite) TestClientChangesData(c *check.C) {
 }
 
 func (cs *clientSuite) TestClientAbort(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
   "id":   "uno",
   "kind": "foo",
@@ -252,7 +261,7 @@ func (cs *clientSuite) TestClientAbort(c *check.C) {
   "ready-time": "2016-04-21T01:02:04Z"
 }}`
 
-	chg, err := cs.cli.Abort("uno")
+	chg, err := cs.cli.Abort(ctx, "uno")
 	c.Assert(err, check.IsNil)
 	c.Check(cs.req.Method, check.Equals, "POST")
 	c.Check(chg, check.DeepEquals, &client.Change{
@@ -273,16 +282,19 @@ func (cs *clientSuite) TestClientAbort(c *check.C) {
 }
 
 func (cs *clientSuite) TestChangeInvalidID(c *check.C) {
-	_, err := cs.cli.Change("select * from users;")
+	ctx := context.Background()
+	_, err := cs.cli.Change(ctx, "select * from users;")
 	c.Assert(err, check.ErrorMatches, "invalid change ID.*")
 }
 
 func (cs *clientSuite) TestAbortInvalidID(c *check.C) {
-	_, err := cs.cli.Abort("<foo>")
+	ctx := context.Background()
+	_, err := cs.cli.Abort(ctx, "<foo>")
 	c.Assert(err, check.ErrorMatches, "invalid change ID.*")
 }
 
 func (cs *clientSuite) TestWaitChangeInvalidID(c *check.C) {
-	_, err := cs.cli.WaitChange("$bar", nil)
+	ctx := context.Background()
+	_, err := cs.cli.WaitChange(ctx, "$bar", nil)
 	c.Assert(err, check.ErrorMatches, "invalid change ID.*")
 }

@@ -16,9 +16,11 @@
 package pairingstate
 
 import (
+	"context"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"runtime/trace"
 	"sync"
 	"time"
 
@@ -143,7 +145,9 @@ func (m *PairingManager) PlanChanged(update *plan.Plan) {
 }
 
 // Ensure implements overlord.StateManager interface.
-func (m *PairingManager) Ensure() error {
+func (m *PairingManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "PairingManager.Ensure")
+	defer region.End()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

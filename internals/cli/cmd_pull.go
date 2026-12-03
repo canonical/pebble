@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"os"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -49,6 +51,8 @@ func init() {
 }
 
 func (cmd *cmdPull) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdPull.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -59,7 +63,7 @@ func (cmd *cmdPull) Execute(args []string) error {
 	}
 	defer f.Close()
 
-	err = cmd.client.Pull(&client.PullOptions{
+	err = cmd.client.Pull(ctx, &client.PullOptions{
 		Path:   cmd.Positional.RemotePath,
 		Target: f,
 	})

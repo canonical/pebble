@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime/trace"
 	"sort"
 
 	"github.com/canonical/x-go/strutil"
@@ -40,6 +41,8 @@ type checkInfo struct {
 }
 
 func v1GetChecks(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetChecks")
+	defer traceTask.End()
 	query := r.URL.Query()
 	level := plan.CheckLevel(query.Get("level"))
 	switch level {
@@ -69,6 +72,8 @@ func v1GetChecks(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1PostChecks(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostChecks")
+	defer traceTask.End()
 	var payload struct {
 		Action string   `json:"action"`
 		Checks []string `json:"checks"`
@@ -119,6 +124,8 @@ func v1PostChecks(c *Command, r *http.Request, user *UserState) Response {
 }
 
 func v1PostChecksRefresh(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostChecksRefresh")
+	defer traceTask.End()
 	var payload struct {
 		Name string `json:"name"`
 	}

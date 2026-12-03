@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -55,6 +57,8 @@ func init() {
 }
 
 func (cmd *cmdRemoveIdentities) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdRemoveIdentities.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -70,7 +74,7 @@ func (cmd *cmdRemoveIdentities) Execute(args []string) error {
 		}
 		identityNames[name] = struct{}{}
 	}
-	err = cmd.client.RemoveIdentities(identityNames)
+	err = cmd.client.RemoveIdentities(ctx, identityNames)
 	if err != nil {
 		return err
 	}

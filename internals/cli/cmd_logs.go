@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/trace"
 	"strconv"
 
 	"github.com/canonical/go-flags"
@@ -66,6 +67,8 @@ const (
 )
 
 func (cmd *cmdLogs) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdLogs.Execute")
+	defer traceTask.End()
 	var n int
 	switch cmd.N {
 	case "":
@@ -110,7 +113,7 @@ func (cmd *cmdLogs) Execute(args []string) error {
 		defer cancel()
 		err = cmd.client.FollowLogs(ctx, &opts)
 	} else {
-		err = cmd.client.Logs(&opts)
+		err = cmd.client.Logs(ctx, &opts)
 	}
 	return err
 }

@@ -15,6 +15,7 @@
 package cli_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,10 +84,11 @@ func writeMessageServices(s *PebbleSuite) {
 }
 
 func (s *PebbleSuite) TestEnterHelpCommand(c *C) {
+	ctx := context.Background()
 	restore := fakeArgs("pebble", "enter", "help")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "")
 	c.Check(s.Stdout(), Matches, "(?s)Pebble lets you control services.*Commands can be classified as follows.*")
 	c.Check(s.Stdout(), Not(Matches), "^(?s)Usage:\n  pebble enter \\[enter-OPTIONS\\] \\[<subcommand>\\.\\.\\.\\].*")
@@ -94,10 +96,11 @@ func (s *PebbleSuite) TestEnterHelpCommand(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterHelpOption(c *C) {
+	ctx := context.Background()
 	restore := fakeArgs("pebble", "enter", "--help")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "")
 	c.Check(s.Stdout(), Not(Matches), "(?s)Pebble lets you control services.*Commands can be classified as follows.*")
 	c.Check(s.Stdout(), Matches, "^(?s)Usage:\n  pebble enter \\[enter-OPTIONS\\] \\[<subcommand>\\.\\.\\.\\].*")
@@ -105,16 +108,18 @@ func (s *PebbleSuite) TestEnterHelpOption(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterUnknownCommand(c *C) {
+	ctx := context.Background()
 	restore := fakeArgs("pebble", "enter", "foo")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "error: unknown command \"foo\", see 'pebble help'\n")
 	c.Check(s.Stdout(), Equals, "")
 	c.Check(exitCode, Equals, 1)
 }
 
 func (s *PebbleSuite) TestEnterServicesStatus(c *C) {
+	ctx := context.Background()
 	expectedOutput := dumbDedent(`
 		Service           Startup   Current   Since  Notes
 		write-message-01  enabled   inactive  -      -
@@ -126,33 +131,36 @@ func (s *PebbleSuite) TestEnterServicesStatus(c *C) {
 	restore := fakeArgs("pebble", "enter", "services")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "")
 	c.Check(s.Stdout(), Equals, expectedOutput)
 	c.Check(exitCode, Equals, 0)
 }
 
 func (s *PebbleSuite) TestEnterServicesNoRun(c *C) {
+	ctx := context.Background()
 	restore := fakeArgs("pebble", "enter", "--run", "services")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "error: enter: cannot provide --run before \"services\" subcommand\n")
 	c.Check(s.Stdout(), Equals, "")
 	c.Check(exitCode, Equals, 1)
 }
 
 func (s *PebbleSuite) TestEnterExecNoVerbose(c *C) {
+	ctx := context.Background()
 	restore := fakeArgs("pebble", "enter", "--verbose", "exec", "date")
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "error: enter: cannot provide -v/--verbose before \"exec\" subcommand\n")
 	c.Check(s.Stdout(), Equals, "")
 	c.Check(exitCode, Equals, 1)
 }
 
 func (s *PebbleSuite) TestEnterExecListDir(c *C) {
+	ctx := context.Background()
 	files := []string{"foo", "bar", "baz"}
 	for _, file := range files {
 		path := filepath.Join(s.pebbleDir, file)
@@ -164,13 +172,14 @@ func (s *PebbleSuite) TestEnterExecListDir(c *C) {
 	restore := fakeArgs("pebble", "enter", "exec", "ls", "--hide=identity", s.pebbleDir)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(s.Stderr(), Equals, "")
 	c.Check(s.Stdout(), Equals, "bar\nbaz\nfoo\n")
 	c.Check(exitCode, Equals, 0)
 }
 
 func (s *PebbleSuite) TestEnterExecReadServiceOutputFile(c *C) {
+	ctx := context.Background()
 	writeMessageServices(s)
 
 	script := `
@@ -184,7 +193,7 @@ func (s *PebbleSuite) TestEnterExecReadServiceOutputFile(c *C) {
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163
 	c.Check(s.Stderr(), Equals, "")
@@ -193,11 +202,12 @@ func (s *PebbleSuite) TestEnterExecReadServiceOutputFile(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterExecCommandHelpOption(c *C) {
+	ctx := context.Background()
 	cmd := []string{"pebble", "enter", "exec", "--help"}
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163
 	c.Check(s.Stderr(), Equals, "")
@@ -208,11 +218,12 @@ func (s *PebbleSuite) TestEnterExecCommandHelpOption(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterHelpCommandHelpOption(c *C) {
+	ctx := context.Background()
 	cmd := []string{"pebble", "enter", "help", "--help"}
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163
 	c.Check(s.Stderr(), Equals, "")
@@ -223,11 +234,12 @@ func (s *PebbleSuite) TestEnterHelpCommandHelpOption(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterHelpCommandExecArg(c *C) {
+	ctx := context.Background()
 	cmd := []string{"pebble", "enter", "help", "exec"}
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163
 	c.Check(s.Stderr(), Equals, "")
@@ -238,11 +250,12 @@ func (s *PebbleSuite) TestEnterHelpCommandExecArg(c *C) {
 }
 
 func (s *PebbleSuite) TestEnterHelpCommandHelpArg(c *C) {
+	ctx := context.Background()
 	cmd := []string{"pebble", "enter", "help", "help"}
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163
 	c.Check(s.Stderr(), Equals, "")
@@ -255,6 +268,7 @@ func (s *PebbleSuite) TestEnterHelpCommandHelpArg(c *C) {
 // TestEnterSubCommandWaits checks that the subcommand in enter
 // starts **after** the default services have started.
 func (s *PebbleSuite) TestEnterSubCommandWaits(c *C) {
+	ctx := context.Background()
 	// The service writes a sentinel value to a file on startup. The
 	// subcommand cats that file: if enter correctly waited for the
 	// service to start before running the subcommand, cat succeeds
@@ -275,7 +289,7 @@ func (s *PebbleSuite) TestEnterSubCommandWaits(c *C) {
 	restore := fakeArgs(cmd...)
 	defer restore()
 
-	exitCode := cli.PebbleMain()
+	exitCode := cli.PebbleMain(ctx)
 	c.Check(exitCode, Equals, 0)
 	// stderr is written to stdout buffer because of "combine stderr" mode,
 	// see cmd/pebble/cmd_exec.go:163

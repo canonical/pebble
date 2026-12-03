@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 	"time"
 
 	"gopkg.in/tomb.v2"
@@ -64,10 +65,8 @@ type logGatherer struct {
 	*logGathererOptions
 
 	targetName string
-	// tomb for the main loop
-	tomb tomb.Tomb
-
-	client logClient
+	tomb       *tomb.Tomb
+	client     logClient
 	// Context to pass to client methods
 	clientCtx context.Context
 	// cancel func for clientCtx - can be used during teardown if required, to
@@ -94,13 +93,16 @@ type logGathererOptions struct {
 }
 
 func newLogGatherer(target *plan.LogTarget) (*logGatherer, error) {
-	return newLogGathererInternal(target, &logGathererOptions{})
+	ctx := context.Background()
+	return newLogGathererInternal(ctx, target, &logGathererOptions{})
 }
 
 // newLogGathererInternal contains the actual creation code for a logGatherer.
 // This function is used in the real implementation, but also allows overriding
 // certain configuration values for testing.
-func newLogGathererInternal(target *plan.LogTarget, options *logGathererOptions) (*logGatherer, error) {
+func newLogGathererInternal(ctx context.Context, target *plan.LogTarget, options *logGathererOptions) (*logGatherer, error) {
+	region := trace.StartRegion(ctx, "newLogGathererInternal")
+	defer region.End()
 	options = fillDefaultOptions(options)
 	client, err := options.newClient(target)
 	if err != nil {
@@ -114,8 +116,9 @@ func newLogGathererInternal(target *plan.LogTarget, options *logGathererOptions)
 		client:     client,
 		setLabels:  make(chan svcWithLabels),
 		entryCh:    make(chan servicelog.Entry),
-		pullers:    newPullerGroup(target.Name),
+		pullers:    newPullerGroup(ctx, target.Name),
 	}
+	g.tomb, _ = tomb.WithContext(ctx)
 	g.clientCtx, g.clientCancel = context.WithCancel(context.Background())
 	g.tomb.Go(g.loop)
 	g.tomb.Go(g.pullers.tomb.Wait)
@@ -144,7 +147,9 @@ func fillDefaultOptions(options *logGathererOptions) *logGathererOptions {
 
 // PlanChanged is called by the LogManager when the plan is changed, if this
 // gatherer's target exists in the new plan.
-func (g *logGatherer) PlanChanged(pl *plan.Plan, buffers map[string]*servicelog.RingBuffer) {
+func (g *logGatherer) PlanChanged(ctx context.Context, pl *plan.Plan, buffers map[string]*servicelog.RingBuffer) {
+	region := trace.StartRegion(ctx, "logGatherer.PlanChanged")
+	defer region.End()
 	target := pl.LogTargets[g.targetName]
 
 	// Remove old pullers
@@ -183,15 +188,17 @@ func (g *logGatherer) PlanChanged(pl *plan.Plan, buffers map[string]*servicelog.
 		// pullers inside ServiceStarted.
 		buffer, svcStarted := buffers[service.Name]
 		if svcStarted && !g.pullers.contains(service.Name) {
-			g.pullers.Add(service.Name, buffer, g.entryCh)
+			g.pullers.Add(ctx, service.Name, buffer, g.entryCh)
 		}
 	}
 }
 
 // ServiceStarted is called by the LogManager on the start of a service which
 // logs to this gatherer's target.
-func (g *logGatherer) ServiceStarted(service *plan.Service, buffer *servicelog.RingBuffer) {
-	g.pullers.Add(service.Name, buffer, g.entryCh)
+func (g *logGatherer) ServiceStarted(ctx context.Context, service *plan.Service, buffer *servicelog.RingBuffer) {
+	region := trace.StartRegion(ctx, "logGatherer.ServiceStarted")
+	defer region.End()
+	g.pullers.Add(ctx, service.Name, buffer, g.entryCh)
 }
 
 // evaluateLabels interprets the labels defined in the plan, substituting any

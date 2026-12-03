@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"runtime/trace"
 	"slices"
 	"sort"
 	"strconv"
@@ -438,6 +439,8 @@ func (s *State) unflattenNotices(flat []*Notice) {
 //
 // Note that WaitNotices releases the state lock while waiting.
 func (s *State) WaitNotices(ctx context.Context, filter *NoticeFilter) ([]*Notice, error) {
+	region := trace.StartRegion(ctx, "State.WaitNotices")
+	defer region.End()
 	s.reading()
 
 	// If there are existing notices, return them right away.

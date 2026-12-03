@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"runtime/trace"
 	"strings"
 	"time"
 )
@@ -30,34 +31,54 @@ type ServiceOptions struct {
 
 // AutoStart starts the services marked as "startup: enabled". opts.Names must
 // be empty for this call.
-func (client *Client) AutoStart(opts *ServiceOptions) (changeID string, err error) {
-	changeID, err = client.doMultiServiceAction("autostart", opts.Names)
+func (client *Client) AutoStart(ctx context.Context, opts *ServiceOptions) (changeID string, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.AutoStart")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.AutoStart")
+	defer region.End()
+	changeID, err = client.doMultiServiceAction(ctx, "autostart", opts.Names)
 	return changeID, err
 }
 
 // Start starts the services named in opts.Names in dependency order.
-func (client *Client) Start(opts *ServiceOptions) (changeID string, err error) {
-	changeID, err = client.doMultiServiceAction("start", opts.Names)
+func (client *Client) Start(ctx context.Context, opts *ServiceOptions) (changeID string, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Start")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Start")
+	defer region.End()
+	changeID, err = client.doMultiServiceAction(ctx, "start", opts.Names)
 	return changeID, err
 }
 
 // Stop stops the services named in opts.Names in dependency order.
-func (client *Client) Stop(opts *ServiceOptions) (changeID string, err error) {
-	changeID, err = client.doMultiServiceAction("stop", opts.Names)
+func (client *Client) Stop(ctx context.Context, opts *ServiceOptions) (changeID string, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Stop")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Stop")
+	defer region.End()
+	changeID, err = client.doMultiServiceAction(ctx, "stop", opts.Names)
 	return changeID, err
 }
 
 // Restart stops and then starts the services named in opts.Names in
 // dependency order.
-func (client *Client) Restart(opts *ServiceOptions) (changeID string, err error) {
-	changeID, err = client.doMultiServiceAction("restart", opts.Names)
+func (client *Client) Restart(ctx context.Context, opts *ServiceOptions) (changeID string, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Restart")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Restart")
+	defer region.End()
+	changeID, err = client.doMultiServiceAction(ctx, "restart", opts.Names)
 	return changeID, err
 }
 
 // Replan stops and (re)starts the services whose configuration has changed
 // since they were started. opts.Names must be empty for this call.
-func (client *Client) Replan(opts *ServiceOptions) (changeID string, err error) {
-	changeID, err = client.doMultiServiceAction("replan", opts.Names)
+func (client *Client) Replan(ctx context.Context, opts *ServiceOptions) (changeID string, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Replan")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Replan")
+	defer region.End()
+	changeID, err = client.doMultiServiceAction(ctx, "replan", opts.Names)
 	return changeID, err
 }
 
@@ -66,7 +87,9 @@ type multiActionData struct {
 	Services []string `json:"services"`
 }
 
-func (client *Client) doMultiServiceAction(actionName string, services []string) (changeID string, err error) {
+func (client *Client) doMultiServiceAction(ctx context.Context, actionName string, services []string) (changeID string, err error) {
+	region := trace.StartRegion(ctx, "Client.doMultiServiceAction")
+	defer region.End()
 	action := multiActionData{
 		Action:   actionName,
 		Services: services,
@@ -76,7 +99,7 @@ func (client *Client) doMultiServiceAction(actionName string, services []string)
 		return "", fmt.Errorf("cannot marshal multi-service action: %w", err)
 	}
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   AsyncRequest,
 		Method: "POST",
 		Path:   "/v1/services",
@@ -123,12 +146,16 @@ const (
 
 // Services fetches information about specific services (or all of them),
 // ordered by service name.
-func (client *Client) Services(opts *ServicesOptions) ([]*ServiceInfo, error) {
+func (client *Client) Services(ctx context.Context, opts *ServicesOptions) ([]*ServiceInfo, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Services")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Services")
+	defer region.End()
 	query := url.Values{
 		"names": []string{strings.Join(opts.Names, ",")},
 	}
 	var services []*ServiceInfo
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/services",

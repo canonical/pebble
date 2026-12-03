@@ -25,6 +25,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -115,7 +116,11 @@ func (fi *FileInfo) Group() string {
 }
 
 // ListFiles obtains the contents of a directory or glob, or information about a file.
-func (client *Client) ListFiles(opts *ListFilesOptions) ([]*FileInfo, error) {
+func (client *Client) ListFiles(ctx context.Context, opts *ListFilesOptions) ([]*FileInfo, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.ListFiles")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.ListFiles")
+	defer region.End()
 	if opts == nil {
 		opts = &ListFilesOptions{}
 	}
@@ -130,7 +135,7 @@ func (client *Client) ListFiles(opts *ListFilesOptions) ([]*FileInfo, error) {
 	}
 
 	var results []fileInfoResult
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/files",
@@ -273,7 +278,11 @@ type makeDirsItem struct {
 }
 
 // MakeDir creates a directory or directory tree.
-func (client *Client) MakeDir(opts *MakeDirOptions) error {
+func (client *Client) MakeDir(ctx context.Context, opts *MakeDirOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.MakeDir")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.MakeDir")
+	defer region.End()
 	var permissions string
 	if opts.Permissions != 0 {
 		permissions = fmt.Sprintf("%03o", opts.Permissions)
@@ -298,7 +307,7 @@ func (client *Client) MakeDir(opts *MakeDirOptions) error {
 	}
 
 	var result []fileResult
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/files",
@@ -355,7 +364,11 @@ type fileResult struct {
 // The error returned is a *Error if the request went through successfully
 // but there was an OS-level error deleting a file or directory, with the Kind
 // field set to the specific error kind, for example "permission-denied".
-func (client *Client) RemovePath(opts *RemovePathOptions) error {
+func (client *Client) RemovePath(ctx context.Context, opts *RemovePathOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.RemovePath")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.RemovePath")
+	defer region.End()
 	payload := &removePathsPayload{
 		Action: "remove",
 		Paths: []removePathsItem{
@@ -372,7 +385,7 @@ func (client *Client) RemovePath(opts *RemovePathOptions) error {
 	}
 
 	var result []fileResult
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/files",
@@ -461,7 +474,11 @@ func escapeQuotes(s string) string {
 }
 
 // Push writes content to a path on the remote system.
-func (client *Client) Push(opts *PushOptions) error {
+func (client *Client) Push(ctx context.Context, opts *PushOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Push")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Push")
+	defer region.End()
 	var permissions string
 	if opts.Permissions != 0 {
 		permissions = fmt.Sprintf("%03o", opts.Permissions)
@@ -514,7 +531,7 @@ func (client *Client) Push(opts *PushOptions) error {
 	mw.Close()
 	footer := body.String()
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:    SyncRequest,
 		Method:  "POST",
 		Path:    "/v1/files",
@@ -554,8 +571,12 @@ type PullOptions struct {
 }
 
 // Pull retrieves a file from the remote system.
-func (client *Client) Pull(opts *PullOptions) error {
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+func (client *Client) Pull(ctx context.Context, opts *PullOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Pull")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Pull")
+	defer region.End()
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   RawRequest,
 		Method: "GET",
 		Path:   "/v1/files",

@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"log"
 
 	"github.com/canonical/pebble/client"
@@ -23,6 +24,7 @@ import (
 var runExample = false // example won't actually be run, just type-checked
 
 func Example() {
+	ctx := context.Background()
 	if !runExample {
 		return
 	}
@@ -31,11 +33,11 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	changeID, err := pebble.Stop(&client.ServiceOptions{Names: []string{"mysvc"}})
+	changeID, err := pebble.Stop(ctx, &client.ServiceOptions{Names: []string{"mysvc"}})
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = pebble.WaitChange(changeID, &client.WaitChangeOptions{})
+	_, err = pebble.WaitChange(ctx, changeID, &client.WaitChangeOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"encoding/json"
 
 	. "gopkg.in/check.v1"
@@ -23,13 +24,14 @@ import (
 )
 
 func (cs *clientSuite) TestSignals(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": true,
 		"status": "OK",
 		"status-code": 200,
 		"type": "sync"
 	}`
-	err := cs.cli.SendSignal(&client.SendSignalOptions{
+	err := cs.cli.SendSignal(ctx, &client.SendSignalOptions{
 		Signal:   "SIGHUP",
 		Services: []string{"s1", "s2"},
 	})

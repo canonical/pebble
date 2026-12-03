@@ -15,10 +15,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/trace"
 	"strings"
 	"time"
 
@@ -89,6 +91,8 @@ func init() {
 }
 
 func (cmd *cmdExec) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdExec.Execute")
+	defer traceTask.End()
 	if cmd.Terminal && cmd.NoTerminal {
 		return errors.New("cannot use -t and -T at the same time")
 	}
@@ -186,7 +190,7 @@ func (cmd *cmdExec) Execute(args []string) error {
 	}
 
 	// Start the command.
-	process, err := cmd.client.Exec(opts)
+	process, err := cmd.client.Exec(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -199,7 +203,7 @@ func (cmd *cmdExec) Execute(args []string) error {
 
 	finished := make(chan error)
 	go func() {
-		finished <- process.Wait()
+		finished <- process.Wait(ctx)
 	}()
 
 	// Wait for either the command to finish, or SIGHUP to be received.

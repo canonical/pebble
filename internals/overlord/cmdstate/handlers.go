@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime/trace"
 	"sync"
 	"syscall"
 	"time"
@@ -69,7 +70,9 @@ type execution struct {
 	controlConnected chan struct{}
 }
 
-func (m *CommandManager) doExec(task *state.Task, tomb *tomb.Tomb) error {
+func (m *CommandManager) doExec(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+	region := trace.StartRegion(ctx, "CommandManager.doExec")
+	defer region.End()
 	st := task.State()
 	st.Lock()
 	setupObj := st.Cached(execSetupKey{task.ID()})
@@ -118,9 +121,6 @@ func (m *CommandManager) doExec(task *state.Task, tomb *tomb.Tomb) error {
 		delete(m.executions, task.ID())
 		m.executionsCond.L.Unlock()
 	}()
-
-	// Run the command! Killing the tomb will terminate the command.
-	ctx := tomb.Context(context.Background())
 	return e.do(ctx, task)
 }
 
@@ -175,6 +175,8 @@ func (e *execution) getWebsocket(key string) *websocket.Conn {
 // waitIOConnected waits till all the I/O websockets are connected or the
 // connect timeout elapses (or the provided ctx is cancelled).
 func (e *execution) waitIOConnected(ctx context.Context, execID string) error {
+	region := trace.StartRegion(ctx, "execution.waitIOConnected")
+	defer region.End()
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	select {
@@ -191,6 +193,8 @@ func (e *execution) waitIOConnected(ctx context.Context, execID string) error {
 
 // do actually runs the command.
 func (e *execution) do(ctx context.Context, task *state.Task) error {
+	region := trace.StartRegion(ctx, "execution.do")
+	defer region.End()
 	// Wait till client has connected to "stdio" websocket (and "stderr" if
 	// separating stderr), to avoid race conditions forwarding I/O.
 	err := e.waitIOConnected(ctx, task.ID())

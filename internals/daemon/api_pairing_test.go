@@ -28,6 +28,7 @@ import (
 
 // TestPairing checks that we can pair a client.
 func (s *apiSuite) TestPairing(c *C) {
+	ctx := context.Background()
 	clientCert := createTestClientCertificate(c)
 
 	pairingLayer := `
@@ -35,7 +36,7 @@ pairing:
     mode: single
 `
 	writeTestLayer(s.pebbleDir, pairingLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 
 	// Enable pairing window
 	pairingMgr := d.overlord.PairingManager()
@@ -65,9 +66,10 @@ pairing:
 // TestPairingPairManagerError checks that pairing fails if attemped without
 // the pairing window enabled.
 func (s *apiSuite) TestPairingPairManagerError(c *C) {
+	ctx := context.Background()
 	clientCert := createTestClientCertificate(c)
 
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 
 	pairingCmd := apiCmd("/v1/pairing")
 	payload := bytes.NewBufferString(`{"action": "pair"}`)

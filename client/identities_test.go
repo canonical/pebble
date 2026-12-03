@@ -15,9 +15,11 @@
 package client_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/url"
+	"runtime/trace"
 
 	. "gopkg.in/check.v1"
 
@@ -25,6 +27,7 @@ import (
 )
 
 func (cs *clientSuite) TestIdentities(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
 		"bob": {
 			"access": "read",
@@ -39,7 +42,7 @@ func (cs *clientSuite) TestIdentities(c *C) {
 			}
 		}
 	}}`
-	identities, err := cs.cli.Identities(nil)
+	identities, err := cs.cli.Identities(ctx, nil)
 	c.Assert(err, IsNil)
 	c.Assert(cs.req.Method, Equals, "GET")
 	c.Assert(cs.req.URL.Path, Equals, "/v1/identities")
@@ -57,10 +60,11 @@ func (cs *clientSuite) TestIdentities(c *C) {
 }
 
 func (cs *clientSuite) TestIdentitiesNullIdentity(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
 		"bob": null
 	}}`
-	identities, err := cs.cli.Identities(nil)
+	identities, err := cs.cli.Identities(ctx, nil)
 	c.Assert(err, ErrorMatches, `server returned null identity "bob"`)
 	c.Assert(cs.req.Method, Equals, "GET")
 	c.Assert(cs.req.URL.Path, Equals, "/v1/identities")
@@ -69,20 +73,24 @@ func (cs *clientSuite) TestIdentitiesNullIdentity(c *C) {
 }
 
 func (cs *clientSuite) TestAddIdentities(c *C) {
-	cs.testPostIdentities(c, "add", cs.cli.AddIdentities)
+	ctx := context.Background()
+	cs.testPostIdentities(ctx, c, "add", cs.cli.AddIdentities)
 }
 
 func (cs *clientSuite) TestUpdateIdentities(c *C) {
-	cs.testPostIdentities(c, "update", cs.cli.UpdateIdentities)
+	ctx := context.Background()
+	cs.testPostIdentities(ctx, c, "update", cs.cli.UpdateIdentities)
 }
 
 func (cs *clientSuite) TestReplaceIdentities(c *C) {
-	cs.testPostIdentities(c, "replace", cs.cli.ReplaceIdentities)
+	ctx := context.Background()
+	cs.testPostIdentities(ctx, c, "replace", cs.cli.ReplaceIdentities)
 }
 
 func (cs *clientSuite) TestRemoveIdentities(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": null}`
-	err := cs.cli.RemoveIdentities(map[string]struct{}{
+	err := cs.cli.RemoveIdentities(ctx, map[string]struct{}{
 		"bob":  {},
 		"mary": {},
 	})
@@ -104,9 +112,11 @@ func (cs *clientSuite) TestRemoveIdentities(c *C) {
 	})
 }
 
-func (cs *clientSuite) testPostIdentities(c *C, action string, clientFunc func(map[string]*client.Identity) error) {
+func (cs *clientSuite) testPostIdentities(ctx context.Context, c *C, action string, clientFunc func(context.Context, map[string]*client.Identity) error) {
+	region := trace.StartRegion(ctx, "clientSuite.testPostIdentities")
+	defer region.End()
 	cs.rsp = `{"type": "sync", "result": null}`
-	err := clientFunc(map[string]*client.Identity{
+	err := clientFunc(ctx, map[string]*client.Identity{
 		"bob": {
 			Access: client.ReadAccess,
 			Local:  &client.LocalIdentity{UserID: new(uint32(42))},

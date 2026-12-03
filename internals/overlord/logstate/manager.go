@@ -15,6 +15,8 @@
 package logstate
 
 import (
+	"context"
+	"runtime/trace"
 	"sync"
 
 	"github.com/canonical/pebble/internals/logger"
@@ -42,6 +44,7 @@ func NewLogManager() *LogManager {
 // PlanChanged is called by the service manager when the plan changes.
 // Based on the new plan, we will Stop old gatherers and start new ones.
 func (m *LogManager) PlanChanged(pl *plan.Plan) {
+	ctx := context.Background()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -68,7 +71,7 @@ func (m *LogManager) PlanChanged(pl *plan.Plan) {
 		}
 
 		// Update iterators for gatherer
-		gatherer.PlanChanged(pl, m.buffers)
+		gatherer.PlanChanged(ctx, pl, m.buffers)
 	}
 
 	// Old gatherers for now-removed targets need to be shut down.
@@ -90,7 +93,9 @@ func (m *LogManager) PlanChanged(pl *plan.Plan) {
 
 // ServiceStarted notifies the log manager that the named service has started,
 // and provides a reference to the service's log buffer.
-func (m *LogManager) ServiceStarted(service *plan.Service, buffer *servicelog.RingBuffer) {
+func (m *LogManager) ServiceStarted(ctx context.Context, service *plan.Service, buffer *servicelog.RingBuffer) {
+	region := trace.StartRegion(ctx, "LogManager.ServiceStarted")
+	defer region.End()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -105,12 +110,14 @@ func (m *LogManager) ServiceStarted(service *plan.Service, buffer *servicelog.Ri
 		if !service.LogsTo(target) {
 			continue
 		}
-		gatherer.ServiceStarted(service, buffer)
+		gatherer.ServiceStarted(ctx, service, buffer)
 	}
 }
 
 // Ensure implements overlord.StateManager.
-func (m *LogManager) Ensure() error {
+func (m *LogManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "LogManager.Ensure")
+	defer region.End()
 	return nil
 }
 

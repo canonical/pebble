@@ -155,9 +155,10 @@ func (s *CheckersSuite) TestTCP(c *C) {
 }
 
 func (s *CheckersSuite) TestExec(c *C) {
+	ctx := context.Background()
 	err := reaper.Start()
 	c.Assert(err, IsNil)
-	defer reaper.Stop()
+	defer reaper.Stop(ctx)
 
 	// Valid command succeeds
 	chk := &execChecker{command: "echo foo"}

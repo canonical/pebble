@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 
@@ -24,6 +25,7 @@ import (
 )
 
 func (cs *clientSuite) TestAddLayer(c *check.C) {
+	ctx := context.Background()
 	for _, option := range []struct {
 		combine bool
 		inner   bool
@@ -51,7 +53,7 @@ services:
         override: replace
         command: cmd
 `[1:]
-		err := cs.cli.AddLayer(&client.AddLayerOptions{
+		err := cs.cli.AddLayer(ctx, &client.AddLayerOptions{
 			Combine:   option.combine,
 			Inner:     option.inner,
 			Label:     "foo",
@@ -75,12 +77,13 @@ services:
 }
 
 func (cs *clientSuite) TestPlanBytes(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
 		"result": "services:\n    foo:\n        override: replace\n        command: cmd\n"
 	}`
-	data, err := cs.cli.PlanBytes(&client.PlanOptions{})
+	data, err := cs.cli.PlanBytes(ctx, &client.PlanOptions{})
 	c.Assert(err, check.IsNil)
 	c.Check(cs.req.Method, check.Equals, "GET")
 	c.Check(cs.req.URL.Path, check.Equals, "/v1/plan")

@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -55,6 +57,8 @@ type versionResult struct {
 }
 
 func (cmd cmdVersion) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdVersion.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -70,7 +74,7 @@ func (cmd cmdVersion) Execute(args []string) error {
 	}
 
 	serverVersion := ""
-	sysInfo, serverErr := cmd.client.SysInfo()
+	sysInfo, serverErr := cmd.client.SysInfo(ctx)
 	if serverErr == nil {
 		serverVersion = sysInfo.Version
 	} else if text {

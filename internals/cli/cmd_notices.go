@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/trace"
 	"strconv"
 	"time"
 
@@ -75,6 +76,8 @@ func init() {
 }
 
 func (cmd *cmdNotices) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdNotices.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -97,7 +100,7 @@ func (cmd *cmdNotices) Execute(args []string) error {
 		defer cancel()
 		notices, err = cmd.client.WaitNotices(ctx, cmd.Timeout, &options)
 	} else {
-		notices, err = cmd.client.Notices(&options)
+		notices, err = cmd.client.Notices(ctx, &options)
 	}
 	if err != nil {
 		return err

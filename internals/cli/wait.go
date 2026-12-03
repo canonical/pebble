@@ -15,10 +15,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/trace"
 	"time"
 
 	"github.com/canonical/pebble/client"
@@ -40,13 +42,15 @@ var waitArgsHelp = map[string]string{
 
 var noWait = errors.New("no wait for op") //lint:ignore ST1012 not named errFoo as it's a non-error sentinal value
 
-func (wmx waitMixin) wait(cli *client.Client, id string) (*client.Change, error) {
+func (wmx waitMixin) wait(ctx context.Context, cli *client.Client, id string) (*client.Change, error) {
+	region := trace.StartRegion(ctx, "waitMixin.wait")
+	defer region.End()
 	if wmx.NoWait {
 		fmt.Fprintf(Stdout, "%s\n", id)
 		return nil, noWait
 	}
 
-	change, err := Wait(cli, id)
+	change, err := Wait(ctx, cli, id)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +62,9 @@ func (wmx waitMixin) wait(cli *client.Client, id string) (*client.Change, error)
 // This function blocks until the change is done or fails.
 // If the change has numeric progress information, the information is
 // displayed as a progress bar.
-func Wait(cli *client.Client, changeID string) (*client.Change, error) {
+func Wait(ctx context.Context, cli *client.Client, changeID string) (*client.Change, error) {
+	region := trace.StartRegion(ctx, "Wait")
+	defer region.End()
 	// Intercept sigint
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, os.Interrupt)
@@ -68,7 +74,7 @@ func Wait(cli *client.Client, changeID string) (*client.Change, error) {
 		if sig == nil {
 			return
 		}
-		_, err := cli.Abort(changeID)
+		_, err := cli.Abort(ctx, changeID)
 		if err != nil {
 			fmt.Fprintln(Stderr, err.Error())
 		}
@@ -89,7 +95,7 @@ func Wait(cli *client.Client, changeID string) (*client.Change, error) {
 	lastLog := map[string]string{}
 	for {
 		var rebootingErr error
-		chg, err := cli.Change(changeID)
+		chg, err := cli.Change(ctx, changeID)
 		if err != nil {
 			// A client.Error means we were able to communicate with
 			// the server (got an answer).
@@ -111,7 +117,7 @@ func Wait(cli *client.Client, changeID string) (*client.Change, error) {
 			time.Sleep(pollTime)
 			continue
 		}
-		if maintErr, ok := cli.Maintenance().(*client.Error); ok && maintErr.Kind == client.ErrorKindSystemRestart {
+		if maintErr, ok := cli.Maintenance(ctx).(*client.Error); ok && maintErr.Kind == client.ErrorKindSystemRestart {
 			rebootingErr = maintErr
 		}
 		if !tMax.IsZero() {

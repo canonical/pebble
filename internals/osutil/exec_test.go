@@ -16,6 +16,7 @@ package osutil_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -34,25 +35,29 @@ type execSuite struct{}
 var _ = Suite(&execSuite{})
 
 func (s *execSuite) TestRunAndWaitRunsAndWaits(c *C) {
-	buf, err := osutil.RunAndWait([]string{"sh", "-c", "echo hello; sleep .1"}, nil, time.Second, &tomb.Tomb{})
+	ctx := context.Background()
+	buf, err := osutil.RunAndWait([]string{"sh", "-c", "echo hello; sleep .1"}, nil, time.Second, func() *tomb.Tomb { t, _ := tomb.WithContext(ctx); return t }())
 	c.Assert(err, IsNil)
 	c.Check(string(buf), Equals, "hello\n")
 }
 
 func (s *execSuite) TestRunAndWaitRunsSetsEnviron(c *C) {
-	buf, err := osutil.RunAndWait([]string{"sh", "-c", "echo $FOO"}, []string{"FOO=42"}, time.Second, &tomb.Tomb{})
+	ctx := context.Background()
+	buf, err := osutil.RunAndWait([]string{"sh", "-c", "echo $FOO"}, []string{"FOO=42"}, time.Second, func() *tomb.Tomb { t, _ := tomb.WithContext(ctx); return t }())
 	c.Assert(err, IsNil)
 	c.Check(string(buf), Equals, "42\n")
 }
 
 func (s *execSuite) TestRunAndWaitRunsAndKillsOnTimeout(c *C) {
-	buf, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, &tomb.Tomb{})
+	ctx := context.Background()
+	buf, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, func() *tomb.Tomb { t, _ := tomb.WithContext(ctx); return t }())
 	c.Check(err, ErrorMatches, "exceeded maximum runtime.*")
 	c.Check(string(buf), Matches, "(?s).*exceeded maximum runtime.*")
 }
 
 func (s *execSuite) TestRunAndWaitRunsAndKillsOnAbort(c *C) {
-	tmb := &tomb.Tomb{}
+	ctx := context.Background()
+	tmb, _ := tomb.WithContext(ctx)
 	go func() {
 		time.Sleep(10 * time.Millisecond)
 		tmb.Kill(nil)
@@ -63,22 +68,24 @@ func (s *execSuite) TestRunAndWaitRunsAndKillsOnAbort(c *C) {
 }
 
 func (s *execSuite) TestRunAndWaitKillImpatient(c *C) {
+	ctx := context.Background()
 	defer osutil.FakeSyscallKill(func(int, syscall.Signal) error { return nil })()
 	defer osutil.FakeCmdWaitTimeout(time.Millisecond)()
 
-	buf, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, &tomb.Tomb{})
+	buf, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, func() *tomb.Tomb { t, _ := tomb.WithContext(ctx); return t }())
 	c.Check(err, ErrorMatches, ".* did not stop")
 	c.Check(string(buf), Equals, "")
 }
 
 func (s *execSuite) TestRunAndWaitExposesKillallError(c *C) {
+	ctx := context.Background()
 	defer osutil.FakeSyscallKill(func(p int, s syscall.Signal) error {
 		syscall.Kill(p, s)
 		return fmt.Errorf("xyzzy")
 	})()
 	defer osutil.FakeCmdWaitTimeout(time.Millisecond)()
 
-	_, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, &tomb.Tomb{})
+	_, err := osutil.RunAndWait([]string{"sleep", "1s"}, nil, time.Millisecond, func() *tomb.Tomb { t, _ := tomb.WithContext(ctx); return t }())
 	c.Check(err, ErrorMatches, "cannot abort: xyzzy")
 }
 

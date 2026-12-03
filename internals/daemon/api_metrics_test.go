@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -26,13 +27,14 @@ import (
 )
 
 func (s *apiSuite) TestMetrics(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, `
 services:
     test1:
         override: replace
         command: sleep 10
 `)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	s.startOverlord()
 
 	// Start test service.

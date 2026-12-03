@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -65,6 +67,8 @@ func init() {
 }
 
 func (cmd *cmdUpdateIdentities) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdUpdateIdentities.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -75,13 +79,13 @@ func (cmd *cmdUpdateIdentities) Execute(args []string) error {
 	}
 
 	if cmd.Replace {
-		err = cmd.client.ReplaceIdentities(identities)
+		err = cmd.client.ReplaceIdentities(ctx, identities)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(Stdout, "Replaced %s.\n", numItems(len(identities), "identity", "identities"))
 	} else {
-		err = cmd.client.UpdateIdentities(identities)
+		err = cmd.client.UpdateIdentities(ctx, identities)
 		if err != nil {
 			return err
 		}

@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"runtime/trace"
 )
 
 type AddLayerOptions struct {
@@ -40,7 +41,11 @@ type AddLayerOptions struct {
 }
 
 // AddLayer adds a layer to the plan's configuration layers.
-func (client *Client) AddLayer(opts *AddLayerOptions) error {
+func (client *Client) AddLayer(ctx context.Context, opts *AddLayerOptions) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.AddLayer")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.AddLayer")
+	defer region.End()
 	payload := struct {
 		Action  string `json:"action"`
 		Combine bool   `json:"combine"`
@@ -68,7 +73,7 @@ func (client *Client) AddLayer(opts *AddLayerOptions) error {
 	if err := json.NewEncoder(&body).Encode(&payload); err != nil {
 		return err
 	}
-	_, err := client.Requester().Do(context.Background(), &RequestOptions{
+	_, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/layers",
@@ -80,12 +85,16 @@ func (client *Client) AddLayer(opts *AddLayerOptions) error {
 type PlanOptions struct{}
 
 // PlanBytes fetches the plan in YAML format.
-func (client *Client) PlanBytes(_ *PlanOptions) (data []byte, err error) {
+func (client *Client) PlanBytes(ctx context.Context, _ *PlanOptions) (data []byte, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.PlanBytes")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.PlanBytes")
+	defer region.End()
 	query := url.Values{
 		"format": []string{"yaml"},
 	}
 	var dataStr string
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/plan",

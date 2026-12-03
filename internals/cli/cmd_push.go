@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 	"strconv"
 
 	"github.com/canonical/go-flags"
@@ -64,6 +66,8 @@ func init() {
 	})
 }
 func (cmd *cmdPush) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdPush.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -89,7 +93,7 @@ func (cmd *cmdPush) Execute(args []string) error {
 		permissions = st.Mode().Perm()
 	}
 
-	return cmd.client.Push(&client.PushOptions{
+	return cmd.client.Push(ctx, &client.PushOptions{
 		Source:      f,
 		Path:        cmd.Positional.RemotePath,
 		MakeDirs:    cmd.Parents,

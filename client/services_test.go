@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"time"
@@ -25,6 +26,7 @@ import (
 )
 
 func (cs *clientSuite) TestStartStop(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {},
 		"status": "OK",
@@ -47,7 +49,7 @@ func (cs *clientSuite) TestStartStop(c *check.C) {
 			action = "stop"
 		}
 
-		changeId, err := startStop(&opts)
+		changeId, err := startStop(ctx, &opts)
 		c.Check(err, check.IsNil)
 		c.Check(changeId, check.Equals, "42")
 		c.Check(cs.req.Method, check.Equals, "POST")
@@ -62,6 +64,7 @@ func (cs *clientSuite) TestStartStop(c *check.C) {
 }
 
 func (cs *clientSuite) TestAutostart(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {},
 		"status": "OK",
@@ -72,7 +75,7 @@ func (cs *clientSuite) TestAutostart(c *check.C) {
 
 	opts := client.ServiceOptions{}
 
-	changeId, err := cs.cli.AutoStart(&opts)
+	changeId, err := cs.cli.AutoStart(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(changeId, check.Equals, "42")
 	c.Check(cs.req.Method, check.Equals, "POST")
@@ -85,6 +88,7 @@ func (cs *clientSuite) TestAutostart(c *check.C) {
 }
 
 func (cs *clientSuite) TestServicesGet(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": [
 			{"name": "svc1", "startup": "enabled", "current": "inactive"},
@@ -98,7 +102,7 @@ func (cs *clientSuite) TestServicesGet(c *check.C) {
 	opts := client.ServicesOptions{
 		Names: []string{"svc1", "svc2"},
 	}
-	services, err := cs.cli.Services(&opts)
+	services, err := cs.cli.Services(ctx, &opts)
 	c.Assert(err, check.IsNil)
 	c.Assert(services, check.DeepEquals, []*client.ServiceInfo{
 		{Name: "svc1", Startup: client.StartupEnabled, Current: client.StatusInactive},
@@ -112,6 +116,7 @@ func (cs *clientSuite) TestServicesGet(c *check.C) {
 }
 
 func (cs *clientSuite) TestRestart(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {},
 		"status": "OK",
@@ -124,7 +129,7 @@ func (cs *clientSuite) TestRestart(c *check.C) {
 		Names: []string{"one", "two"},
 	}
 
-	changeId, err := cs.cli.Restart(&opts)
+	changeId, err := cs.cli.Restart(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(changeId, check.Equals, "42")
 	c.Check(cs.req.Method, check.Equals, "POST")
@@ -138,6 +143,7 @@ func (cs *clientSuite) TestRestart(c *check.C) {
 }
 
 func (cs *clientSuite) TestReplan(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {},
 		"status": "OK",
@@ -148,7 +154,7 @@ func (cs *clientSuite) TestReplan(c *check.C) {
 
 	opts := client.ServiceOptions{}
 
-	changeId, err := cs.cli.Replan(&opts)
+	changeId, err := cs.cli.Replan(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(changeId, check.Equals, "42")
 	c.Check(cs.req.Method, check.Equals, "POST")

@@ -28,13 +28,14 @@ import (
 )
 
 func (cs *clientSuite) TestLogsNoOptions(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `
 {"time":"2021-05-03T03:55:49.36Z","service":"thing","message":"log 1\n"}
 {"time":"2021-05-03T03:55:49.654123Z","service":"snappass","message":"log two\n"}
 {"time":"2021-05-03T03:55:50.076Z","service":"thing","message":"the third\n"}
 `[1:]
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 	})
 	c.Assert(err, check.IsNil)
@@ -49,18 +50,20 @@ func (cs *clientSuite) TestLogsNoOptions(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsNilOptions(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = ""
 
-	err := cs.cli.Logs(nil)
+	err := cs.cli.Logs(ctx, nil)
 	c.Assert(err, check.IsNil)
 	c.Check(cs.req.URL.Query(), check.HasLen, 0)
 }
 func (cs *clientSuite) TestLogsServices(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `
 {"time":"2021-05-03T03:55:49.654334232Z","service":"snappass","message":"log two\n"}
 `[1:]
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 		Services: []string{"snappass"},
 	})
@@ -76,12 +79,13 @@ func (cs *clientSuite) TestLogsServices(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsN(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `
 {"time":"2021-05-03T03:55:49.360994155Z","service":"thing","message":"log 1\n"}
 {"time":"2021-05-03T03:55:49.654334232Z","service":"snappass","message":"log two\n"}
 `[1:]
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 		N:        2,
 	})
@@ -98,12 +102,13 @@ func (cs *clientSuite) TestLogsN(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsAll(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `
 {"time":"2021-05-03T03:55:49.360994155Z","service":"thing","message":"log 1\n"}
 {"time":"2021-05-03T03:55:49.654334232Z","service":"snappass","message":"log two\n"}
 `[1:]
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 		N:        -1,
 	})
@@ -120,6 +125,7 @@ func (cs *clientSuite) TestLogsAll(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsLong(c *check.C) {
+	ctx := context.Background()
 	const maxMessageSize = 4 * 1024
 	shortLog1 := `{"time":"2021-05-03T03:55:49.360994155Z","service":"thing","message":"log 1\n"}`
 	longLog := (`{"time":"2021-05-03T03:55:49.460994155Z","service":"verbose","message":"` +
@@ -127,7 +133,7 @@ func (cs *clientSuite) TestLogsLong(c *check.C) {
 	shortLog2 := `{"time":"2021-05-03T03:55:49.654334232Z","service":"snappass","message":"log two\n"}`
 	cs.rsp = shortLog1 + "\n" + longLog + "\n" + shortLog2 + "\n"
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 		N:        -1,
 	})
@@ -145,6 +151,7 @@ func (cs *clientSuite) TestLogsLong(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsLongEscaped(c *check.C) {
+	ctx := context.Background()
 	// The daemon reads log lines of up to 4KB, but JSON escaping can make
 	// the encoded message up to 6 times longer than the raw one: for
 	// example, each control character becomes a "\u00XX" escape.
@@ -166,7 +173,7 @@ func (cs *clientSuite) TestLogsLongEscaped(c *check.C) {
 		shortLog2 := `{"time":"2021-05-03T03:55:49.654334232Z","service":"snappass","message":"log two\n"}`
 		cs.rsp = shortLog1 + "\n" + longLog + "\n" + shortLog2 + "\n"
 		out, writeLog := makeLogWriter()
-		err := cs.cli.Logs(&client.LogsOptions{
+		err := cs.cli.Logs(ctx, &client.LogsOptions{
 			WriteLog: writeLog,
 			N:        -1,
 		})
@@ -189,10 +196,11 @@ func (cs *clientSuite) TestFollowLogsNilOptions(c *check.C) {
 }
 
 func (cs *clientSuite) TestFollowLogs(c *check.C) {
+	ctx := context.Background()
 	readsChan := make(chan string)
 	cli, err := client.New(nil)
 	c.Assert(err, check.IsNil)
-	cli.SetDoer(doerFunc(func(req *http.Request) (*http.Response, error) {
+	cli.SetDoer(ctx, doerFunc(func(req *http.Request) (*http.Response, error) {
 		c.Check(req.Method, check.Equals, "GET")
 		c.Check(req.URL.Path, check.Equals, "/v1/logs")
 		c.Check(req.URL.Query(), check.DeepEquals, url.Values{
@@ -224,9 +232,10 @@ func (cs *clientSuite) TestFollowLogs(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsUnterminatedLine(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"time":"2021-05-03T03:55:49.360994155Z","service":"thing","message":"log 1\n"}`
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 	})
 	c.Assert(err, check.ErrorMatches, "cannot decode log: line not terminated by newline: unexpected EOF")
@@ -234,9 +243,10 @@ func (cs *clientSuite) TestLogsUnterminatedLine(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsCleanEOF(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = ""
 	out, writeLog := makeLogWriter()
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: writeLog,
 	})
 	c.Assert(err, check.IsNil)
@@ -244,8 +254,9 @@ func (cs *clientSuite) TestLogsCleanEOF(c *check.C) {
 }
 
 func (cs *clientSuite) TestLogsWriteLogError(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{"time":"2021-05-03T03:55:49.360994155Z","service":"thing","message":"log 1\n"}` + "\n"
-	err := cs.cli.Logs(&client.LogsOptions{
+	err := cs.cli.Logs(ctx, &client.LogsOptions{
 		WriteLog: func(entry client.LogEntry) error {
 			return fmt.Errorf("ERROR!")
 		},

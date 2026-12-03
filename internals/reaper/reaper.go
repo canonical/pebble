@@ -16,11 +16,13 @@ package reaper
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/trace"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -30,7 +32,7 @@ import (
 )
 
 var (
-	reaperTomb tomb.Tomb
+	reaperTomb, _ = tomb.WithContext(context.Background())
 
 	mutex   sync.Mutex
 	pids    = make(map[int]chan int)
@@ -54,12 +56,19 @@ func Start() error {
 	started = true
 	sigChld := make(chan os.Signal, 1)
 	signal.Notify(sigChld, unix.SIGCHLD)
-	reaperTomb.Go(func() error { return reapChildren(sigChld) })
+	reaperTomb.Go(func() error {
+		ctx := reaperTomb.Context(nil)
+		region := trace.StartRegion(ctx, "Start")
+		defer region.End()
+		return reapChildren(sigChld)
+	})
 	return nil
 }
 
 // Stop stops the child process reaper.
-func Stop() error {
+func Stop(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Stop")
+	defer region.End()
 	mutex.Lock()
 	if !started {
 		mutex.Unlock()
@@ -75,7 +84,7 @@ func Stop() error {
 
 	reaperTomb.Kill(nil)
 	reaperTomb.Wait()
-	reaperTomb = tomb.Tomb{}
+	reaperTomb, _ = tomb.WithContext(ctx)
 
 	mutex.Lock()
 	started = false

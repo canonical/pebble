@@ -20,6 +20,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"runtime/trace"
 )
 
 type pairingPayload struct {
@@ -29,7 +30,11 @@ type pairingPayload struct {
 // Pair pairs the client with the Pebble server using mTLS authentication.
 // This establishes a trusted relationship between the client and server
 // while the server has pairing mode enabled.
-func (client *Client) Pair() (idCert *x509.Certificate, err error) {
+func (client *Client) Pair(ctx context.Context) (idCert *x509.Certificate, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Pair")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Pair")
+	defer region.End()
 	payload := pairingPayload{
 		Action: "pair",
 	}
@@ -37,7 +42,7 @@ func (client *Client) Pair() (idCert *x509.Certificate, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot marshal pairing payload: %w", err)
 	}
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/pairing",

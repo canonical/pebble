@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"regexp"
+	"runtime/trace"
 	"sort"
 
 	"github.com/canonical/go-flags"
@@ -83,18 +85,22 @@ func (s changesByTime) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
 
 var allDigits = regexp.MustCompile(`^[0-9]+$`).MatchString
 
-func queryChanges(cli *client.Client, opts *client.ChangesOptions) ([]*client.Change, error) {
-	chgs, err := cli.Changes(opts)
+func queryChanges(ctx context.Context, cli *client.Client, opts *client.ChangesOptions) ([]*client.Change, error) {
+	region := trace.StartRegion(ctx, "queryChanges")
+	defer region.End()
+	chgs, err := cli.Changes(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := warnMaintenance(cli); err != nil {
+	if err := warnMaintenance(ctx, cli); err != nil {
 		return nil, err
 	}
 	return chgs, nil
 }
 
 func (c *cmdChanges) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdChanges.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -113,7 +119,7 @@ func (c *cmdChanges) Execute(args []string) error {
 		Selector:    client.ChangesAll,
 	}
 
-	changes, err := queryChanges(c.client, &opts)
+	changes, err := queryChanges(ctx, c.client, &opts)
 	if err != nil {
 		return err
 	}
@@ -158,7 +164,9 @@ func (c *cmdChanges) writeText(changes []*client.Change) error {
 }
 
 func (c *cmdTasks) Execute([]string) error {
-	chid, err := c.GetChangeID(c.client)
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdTasks.Execute")
+	defer traceTask.End()
+	chid, err := c.GetChangeID(ctx, c.client)
 	if err != nil {
 		if err == noChangeFoundOK {
 			return nil
@@ -166,22 +174,26 @@ func (c *cmdTasks) Execute([]string) error {
 		return err
 	}
 
-	return c.showChange(chid)
+	return c.showChange(ctx, chid)
 }
 
-func queryChange(cli *client.Client, chid string) (*client.Change, error) {
-	chg, err := cli.Change(chid)
+func queryChange(ctx context.Context, cli *client.Client, chid string) (*client.Change, error) {
+	region := trace.StartRegion(ctx, "queryChange")
+	defer region.End()
+	chg, err := cli.Change(ctx, chid)
 	if err != nil {
 		return nil, err
 	}
-	if err := warnMaintenance(cli); err != nil {
+	if err := warnMaintenance(ctx, cli); err != nil {
 		return nil, err
 	}
 	return chg, nil
 }
 
-func (c *cmdTasks) showChange(chid string) error {
-	chg, err := queryChange(c.client, chid)
+func (c *cmdTasks) showChange(ctx context.Context, chid string) error {
+	region := trace.StartRegion(ctx, "cmdTasks.showChange")
+	defer region.End()
+	chg, err := queryChange(ctx, c.client, chid)
 	if err != nil {
 		return err
 	}
@@ -232,8 +244,10 @@ func (c *cmdTasks) writeText(chg *client.Change) error {
 
 const line = "......................................................................"
 
-func warnMaintenance(cli *client.Client) error {
-	if maintErr := cli.Maintenance(); maintErr != nil {
+func warnMaintenance(ctx context.Context, cli *client.Client) error {
+	region := trace.StartRegion(ctx, "warnMaintenance")
+	defer region.End()
+	if maintErr := cli.Maintenance(ctx); maintErr != nil {
 		msg, err := errorToMessage(maintErr)
 		if err != nil {
 			return err

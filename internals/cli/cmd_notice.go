@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 	"gopkg.in/yaml.v3"
@@ -57,6 +59,8 @@ func init() {
 }
 
 func (cmd *cmdNotice) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdNotice.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -68,7 +72,7 @@ func (cmd *cmdNotice) Execute(args []string) error {
 			Types:  []client.NoticeType{client.NoticeType(cmd.Positional.IDOrType)},
 			Keys:   []string{cmd.Positional.Key},
 		}
-		notices, err := cmd.client.Notices(&options)
+		notices, err := cmd.client.Notices(ctx, &options)
 		if err != nil {
 			return err
 		}
@@ -92,7 +96,7 @@ func (cmd *cmdNotice) Execute(args []string) error {
 			return fmt.Errorf("cannot use --uid option when looking up notice by key")
 		}
 		var err error
-		notice, err = cmd.client.Notice(cmd.Positional.IDOrType)
+		notice, err = cmd.client.Notice(ctx, cmd.Positional.IDOrType)
 		if err != nil {
 			return err
 		}

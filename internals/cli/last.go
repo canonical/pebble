@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/client"
 )
@@ -36,7 +38,9 @@ var changeIDMixinArgsHelp = map[string]string{
 // should not be user-visible, but keep it clear and polite because mistakes happen
 var noChangeFoundOK = errors.New("no change found but that's ok") //lint:ignore ST1012 not named errFoo as it's a non-error sentinal value
 
-func (l *changeIDMixin) GetChangeID(cli *client.Client) (string, error) {
+func (l *changeIDMixin) GetChangeID(ctx context.Context, cli *client.Client) (string, error) {
+	region := trace.StartRegion(ctx, "changeIDMixin.GetChangeID")
+	defer region.End()
 	if l.Positional.ChangeID == "" && l.LastChangeType == "" {
 		return "", fmt.Errorf("please provide change ID or type with --last=<type>")
 	}
@@ -56,7 +60,7 @@ func (l *changeIDMixin) GetChangeID(cli *client.Client) (string, error) {
 		optional = true
 		kind = kind[:l]
 	}
-	changes, err := queryChanges(cli, &client.ChangesOptions{Selector: client.ChangesAll})
+	changes, err := queryChanges(ctx, cli, &client.ChangesOptions{Selector: client.ChangesAll})
 	if err != nil {
 		return "", err
 	}

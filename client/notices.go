@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"runtime/trace"
 	"strconv"
 	"time"
 )
@@ -45,7 +46,11 @@ type NotifyOptions struct {
 
 // Notify records an occurrence of a notice with the specified options,
 // returning the notice ID.
-func (client *Client) Notify(opts *NotifyOptions) (string, error) {
+func (client *Client) Notify(ctx context.Context, opts *NotifyOptions) (string, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Notify")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Notify")
+	defer region.End()
 	payload := struct {
 		Action      string            `json:"action"`
 		Type        string            `json:"type"`
@@ -69,7 +74,7 @@ func (client *Client) Notify(opts *NotifyOptions) (string, error) {
 	result := struct {
 		ID string `json:"id"`
 	}{}
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/notices",
@@ -176,12 +181,16 @@ func (n Notice) MarshalJSON() ([]byte, error) {
 var noticeIDRegexp = regexp.MustCompile(`^[a-z0-9]+$`)
 
 // Notice fetches a single notice by ID.
-func (client *Client) Notice(id string) (*Notice, error) {
+func (client *Client) Notice(ctx context.Context, id string) (*Notice, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Notice")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Notice")
+	defer region.End()
 	if !noticeIDRegexp.MatchString(id) {
 		return nil, fmt.Errorf("invalid notice ID %q", id)
 	}
 	var jn *jsonNotice
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/notices/" + id,
@@ -198,10 +207,14 @@ func (client *Client) Notice(id string) (*Notice, error) {
 
 // Notices returns a list of notices that match the filters given in opts,
 // ordered by the last-repeated time.
-func (client *Client) Notices(opts *NoticesOptions) ([]*Notice, error) {
+func (client *Client) Notices(ctx context.Context, opts *NoticesOptions) ([]*Notice, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Notices")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Notices")
+	defer region.End()
 	query := makeNoticesQuery(opts)
 	var jns []*jsonNotice
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/notices",
@@ -224,10 +237,14 @@ func (client *Client) Notices(opts *NoticesOptions) ([]*Notice, error) {
 // If the timeout elapses before any matching notices arrive, it's not
 // considered an error: WaitNotices returns a nil slice and a nil error.
 func (client *Client) WaitNotices(ctx context.Context, serverTimeout time.Duration, opts *NoticesOptions) ([]*Notice, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.WaitNotices")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.WaitNotices")
+	defer region.End()
 	query := makeNoticesQuery(opts)
 	query.Set("timeout", serverTimeout.String())
 
-	resp, err := client.Requester().Do(ctx, &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/notices",

@@ -15,8 +15,10 @@
 package state_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"runtime/trace"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,10 +64,12 @@ func (b *stateBackend) NeedsCheckpoint() bool {
 	return false
 }
 
-func ensureChange(c *C, r *state.TaskRunner, sb *stateBackend, chg *state.Change) {
+func ensureChange(ctx context.Context, c *C, r *state.TaskRunner, sb *stateBackend, chg *state.Change) {
+	region := trace.StartRegion(ctx, "ensureChange")
+	defer region.End()
 	for range 20 {
 		sb.ensureBefore = time.Hour
-		r.Ensure()
+		r.Ensure(ctx)
 		r.Wait()
 		chg.State().Lock()
 		s := chg.Status()
@@ -149,6 +153,7 @@ func (ts *taskRunnerSuite) SetUpTest(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestSequenceTests(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
@@ -156,7 +161,9 @@ func (ts *taskRunnerSuite) TestSequenceTests(c *C) {
 
 	ch := make(chan string, 256)
 	fn := func(label string) state.HandlerFunc {
-		return func(task *state.Task, tomb *tomb.Tomb) error {
+		return func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+			region := trace.StartRegion(ctx, "HandlerFunc")
+			defer region.End()
 			st.Lock()
 			defer st.Unlock()
 			ch <- task.Summary() + ":" + label
@@ -254,7 +261,7 @@ func (ts *taskRunnerSuite) TestSequenceTests(c *C) {
 		st.Unlock()
 
 		// Run change until final.
-		ensureChange(c, r, sb, chg)
+		ensureChange(ctx, c, r, sb, chg)
 
 		// Compute order of events observed.
 		var events []string
@@ -350,7 +357,7 @@ func (ts *taskRunnerSuite) TestSequenceTests(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestAbortAcrossLanesDescendantTask(c *C) {
-
+	ctx := context.Background()
 	// <task>(<lane>)
 	//  t11(1) -> t12(1)                                                  => t15(1)
 	//                   \                                               /
@@ -399,7 +406,9 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesDescendantTask(c *C) {
 	tasks["t23"].WaitFor(tasks["t14"])
 
 	ch := make(chan string, 256)
-	do := func(task *state.Task, tomb *tomb.Tomb) error {
+	do := func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		c.Logf("do %q", task.Summary())
 		label := task.Summary()
 		if label == "t15" {
@@ -409,7 +418,9 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesDescendantTask(c *C) {
 		ch <- fmt.Sprintf("%s:do", label)
 		return nil
 	}
-	undo := func(task *state.Task, tomb *tomb.Tomb) error {
+	undo := func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		c.Logf("undo %q", task.Summary())
 		label := task.Summary()
 		ch <- fmt.Sprintf("%s:undo", label)
@@ -420,7 +431,7 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesDescendantTask(c *C) {
 	c.Logf("-----")
 
 	st.Unlock()
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	st.Lock()
 	close(ch)
 	var sequence []string
@@ -455,7 +466,7 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesDescendantTask(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestAbortAcrossLanesStriclyOrderedTasks(c *C) {
-
+	ctx := context.Background()
 	// <task>(<lane>)
 	//  t11(1) -> t12(1)
 	//                   \
@@ -501,7 +512,9 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesStriclyOrderedTasks(c *C) {
 	tasks["t23"].WaitFor(tasks["t14"])
 
 	ch := make(chan string, 256)
-	do := func(task *state.Task, tomb *tomb.Tomb) error {
+	do := func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		c.Logf("do %q", task.Summary())
 		label := task.Summary()
 		if label == "t24" {
@@ -511,7 +524,9 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesStriclyOrderedTasks(c *C) {
 		ch <- fmt.Sprintf("%s:do", label)
 		return nil
 	}
-	undo := func(task *state.Task, tomb *tomb.Tomb) error {
+	undo := func(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		c.Logf("undo %q", task.Summary())
 		label := task.Summary()
 		ch <- fmt.Sprintf("%s:undo", label)
@@ -522,7 +537,7 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesStriclyOrderedTasks(c *C) {
 	c.Logf("-----")
 
 	st.Unlock()
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	st.Lock()
 	close(ch)
 	var sequence []string
@@ -550,13 +565,16 @@ func (ts *taskRunnerSuite) TestAbortAcrossLanesStriclyOrderedTasks(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestExternalAbort(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
 	ch := make(chan bool)
-	r.AddHandler("blocking", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("blocking", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "blocking")
+		defer region.End()
 		ch <- true
 		<-tb.Dying()
 		return nil
@@ -568,7 +586,7 @@ func (ts *taskRunnerSuite) TestExternalAbort(c *C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	<-ch
 
 	st.Lock()
@@ -576,33 +594,44 @@ func (ts *taskRunnerSuite) TestExternalAbort(c *C) {
 	st.Unlock()
 
 	// The Abort above must make Ensure kill the task, or this will never end.
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 }
 
 func (ts *taskRunnerSuite) TestUndoSingleLane(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
-	r.AddHandler("noop", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("noop", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "noop")
+		defer region.End()
 		return nil
-	}, func(t *state.Task, tb *tomb.Tomb) error {
+	}, func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		return nil
 	})
 
-	r.AddHandler("noop-slow", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("noop-slow", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "noop-slow")
+		defer region.End()
 		time.Sleep(10 * time.Millisecond)
 		t.State().Lock()
 		defer t.State().Unlock()
 		// critical
 		t.SetStatus(state.DoneStatus)
 		return nil
-	}, func(t *state.Task, tb *tomb.Tomb) error {
+	}, func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
 		return nil
 	})
 
-	r.AddHandler("fail", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("fail", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "fail")
+		defer region.End()
 		return fmt.Errorf("fail")
 	}, nil)
 
@@ -646,7 +675,7 @@ func (ts *taskRunnerSuite) TestUndoSingleLane(c *C) {
 
 	var done bool
 	for !done {
-		c.Assert(r.Ensure(), Equals, nil)
+		c.Assert(r.Ensure(ctx), Equals, nil)
 		st.Lock()
 		done = chg.IsReady() && chg.IsClean()
 		st.Unlock()
@@ -675,13 +704,16 @@ func (ts *taskRunnerSuite) TestUndoSingleLane(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestStopHandlerJustFinishing(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
 	ch := make(chan bool)
-	r.AddHandler("just-finish", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("just-finish", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "just-finish")
+		defer region.End()
 		ch <- true
 		<-tb.Dying()
 		// just ignore and actually finishes
@@ -694,7 +726,7 @@ func (ts *taskRunnerSuite) TestStopHandlerJustFinishing(c *C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	<-ch
 	r.Stop()
 
@@ -706,6 +738,7 @@ func (ts *taskRunnerSuite) TestStopHandlerJustFinishing(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestStopKinds(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
@@ -713,13 +746,17 @@ func (ts *taskRunnerSuite) TestStopKinds(c *C) {
 
 	ch1 := make(chan bool)
 	ch2 := make(chan bool)
-	r.AddHandler("just-finish1", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("just-finish1", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "just-finish1")
+		defer region.End()
 		ch1 <- true
 		<-tb.Dying()
 		// just ignore and actually finishes
 		return nil
 	}, nil)
-	r.AddHandler("just-finish2", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("just-finish2", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "just-finish2")
+		defer region.End()
 		ch2 <- true
 		<-tb.Dying()
 		// just ignore and actually finishes
@@ -734,7 +771,7 @@ func (ts *taskRunnerSuite) TestStopKinds(c *C) {
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	<-ch1
 	<-ch2
 	r.StopKinds("just-finish1")
@@ -751,13 +788,16 @@ func (ts *taskRunnerSuite) TestStopKinds(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestErrorsOnStopAreRetried(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
 	ch := make(chan bool)
-	r.AddHandler("error-on-stop", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("error-on-stop", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "error-on-stop")
+		defer region.End()
 		ch <- true
 		<-tb.Dying()
 		// error here could be due to cancellation, task will be retried
@@ -770,7 +810,7 @@ func (ts *taskRunnerSuite) TestErrorsOnStopAreRetried(c *C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	<-ch
 	r.Stop()
 
@@ -781,13 +821,16 @@ func (ts *taskRunnerSuite) TestErrorsOnStopAreRetried(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestStopAskForRetry(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
 	ch := make(chan bool)
-	r.AddHandler("ask-for-retry", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("ask-for-retry", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "ask-for-retry")
+		defer region.End()
 		ch <- true
 		<-tb.Dying()
 		// ask for retry
@@ -800,7 +843,7 @@ func (ts *taskRunnerSuite) TestStopAskForRetry(c *C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	<-ch
 	r.Stop()
 
@@ -810,13 +853,17 @@ func (ts *taskRunnerSuite) TestStopAskForRetry(c *C) {
 	c.Check(t.AtTime().IsZero(), Equals, false)
 }
 
-func (ts *taskRunnerSuite) testTaskReturningWait(c *C, waitedStatus, expectedStatus state.Status) {
+func (ts *taskRunnerSuite) testTaskReturningWait(ctx context.Context, c *C, waitedStatus, expectedStatus state.Status) {
+	region := trace.StartRegion(ctx, "taskRunnerSuite.testTaskReturningWait")
+	defer region.End()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
-	r.AddHandler("ask-for-wait", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("ask-for-wait", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "ask-for-wait")
+		defer region.End()
 		// ask for wait
 		return &state.Wait{WaitedStatus: waitedStatus}
 	}, nil)
@@ -827,7 +874,7 @@ func (ts *taskRunnerSuite) testTaskReturningWait(c *C, waitedStatus, expectedSta
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	r.Ensure(ctx)
 	// wait for handler to finish
 	r.Wait()
 
@@ -840,7 +887,7 @@ func (ts *taskRunnerSuite) testTaskReturningWait(c *C, waitedStatus, expectedSta
 	st.Unlock()
 	defer st.Lock()
 	// does nothing
-	r.Ensure()
+	r.Ensure(ctx)
 
 	// state is unchanged
 	st.Lock()
@@ -850,16 +897,19 @@ func (ts *taskRunnerSuite) testTaskReturningWait(c *C, waitedStatus, expectedSta
 }
 
 func (ts *taskRunnerSuite) TestTaskReturningWaitNormal(c *C) {
-	ts.testTaskReturningWait(c, state.UndoneStatus, state.UndoneStatus)
+	ctx := context.Background()
+	ts.testTaskReturningWait(ctx, c, state.UndoneStatus, state.UndoneStatus)
 }
 
 func (ts *taskRunnerSuite) TestTaskReturningWaitDefaultStatus(c *C) {
+	ctx := context.Background()
 	// If no state was set (DefaultStatus), then it should default to
 	// DoneStatus instead.
-	ts.testTaskReturningWait(c, state.DefaultStatus, state.DoneStatus)
+	ts.testTaskReturningWait(ctx, c, state.DefaultStatus, state.DoneStatus)
 }
 
 func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
+	ctx := context.Background()
 	ensureBeforeTick := make(chan bool, 1)
 	sb := &stateBackend{
 		ensureBefore:     time.Hour,
@@ -871,7 +921,9 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
 
 	ch := make(chan bool)
 	ask := 0
-	r.AddHandler("ask-for-retry", func(t *state.Task, _ *tomb.Tomb) error {
+	r.AddHandler("ask-for-retry", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "ask-for-retry")
+		defer region.End()
 		ask++
 		if ask == 1 {
 			return &state.Retry{After: time.Minute}
@@ -889,7 +941,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
 	tock := time.Now()
 	restore := state.FakeTime(tock)
 	defer restore()
-	r.Ensure() // will run and be rescheduled in a minute
+	r.Ensure(ctx) // will run and be rescheduled in a minute
 	select {
 	case <-ensureBeforeTick:
 	case <-time.After(2 * time.Second):
@@ -908,7 +960,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
 	state.FakeTime(tock.Add(5 * time.Second))
 	sb.ensureBefore = time.Hour
 	st.Unlock()
-	r.Ensure() // too soon
+	r.Ensure(ctx) // too soon
 	st.Lock()
 
 	c.Check(t.Status(), Equals, state.DoingStatus)
@@ -919,7 +971,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
 	state.FakeTime(schedule)
 	sb.ensureBefore = time.Hour
 	st.Unlock()
-	r.Ensure() // time to run again
+	r.Ensure(ctx) // time to run again
 	select {
 	case <-ch:
 	case <-time.After(2 * time.Second):
@@ -936,7 +988,9 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *C) {
 	c.Check(t.AtTime().IsZero(), Equals, true)
 }
 
-func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *state.TaskRunner)) {
+func (ts *taskRunnerSuite) testTaskSerialization(ctx context.Context, c *C, setupBlocked func(r *state.TaskRunner)) {
+	region := trace.StartRegion(ctx, "taskRunnerSuite.testTaskSerialization")
+	defer region.End()
 	ensureBeforeTick := make(chan bool, 1)
 	sb := &stateBackend{
 		ensureBefore:     time.Hour,
@@ -948,12 +1002,16 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *stat
 
 	ch1 := make(chan bool)
 	ch2 := make(chan bool)
-	r.AddHandler("do1", func(t *state.Task, _ *tomb.Tomb) error {
+	r.AddHandler("do1", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "do1")
+		defer region.End()
 		ch1 <- true
 		ch1 <- true
 		return nil
 	}, nil)
-	r.AddHandler("do2", func(t *state.Task, _ *tomb.Tomb) error {
+	r.AddHandler("do2", func(ctx context.Context, t *state.Task, _ *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "do2")
+		defer region.End()
 		ch2 <- true
 		return nil
 	}, nil)
@@ -969,7 +1027,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *stat
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure() // will start only one, do1
+	r.Ensure(ctx) // will start only one, do1
 
 	select {
 	case <-ch1:
@@ -980,7 +1038,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *stat
 	c.Check(ensureBeforeTick, HasLen, 0)
 	c.Check(ch2, HasLen, 0)
 
-	r.Ensure() // won't yet start anything new
+	r.Ensure(ctx) // won't yet start anything new
 
 	c.Check(ensureBeforeTick, HasLen, 0)
 	c.Check(ch2, HasLen, 0)
@@ -1000,7 +1058,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *stat
 	}
 	c.Check(sb.ensureBefore, Equals, time.Duration(0))
 
-	r.Ensure() // will start do2
+	r.Ensure(ctx) // will start do2
 
 	select {
 	case <-ch2:
@@ -1013,9 +1071,10 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *C, setupBlocked func(r *stat
 }
 
 func (ts *taskRunnerSuite) TestTaskSerializationSetBlocked(c *C) {
+	ctx := context.Background()
 	// start first do1, and then do2 when nothing else is running
 	startedDo1 := false
-	ts.testTaskSerialization(c, func(r *state.TaskRunner) {
+	ts.testTaskSerialization(ctx, c, func(r *state.TaskRunner) {
 		r.SetBlocked(func(t *state.Task, running []*state.Task) bool {
 			if t.Kind() == "do2" && (len(running) != 0 || !startedDo1) {
 				return true
@@ -1029,9 +1088,10 @@ func (ts *taskRunnerSuite) TestTaskSerializationSetBlocked(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestTaskSerializationAddBlocked(c *C) {
+	ctx := context.Background()
 	// start first do1, and then do2 when nothing else is running
 	startedDo1 := false
-	ts.testTaskSerialization(c, func(r *state.TaskRunner) {
+	ts.testTaskSerialization(ctx, c, func(r *state.TaskRunner) {
 		r.AddBlocked(func(t *state.Task, running []*state.Task) bool {
 			if t.Kind() == "do2" && (len(running) != 0 || !startedDo1) {
 				return true
@@ -1048,19 +1108,27 @@ func (ts *taskRunnerSuite) TestTaskSerializationAddBlocked(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestPrematureChangeReady(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
 	ch := make(chan bool)
-	r.AddHandler("block-undo", func(t *state.Task, tb *tomb.Tomb) error { return nil },
-		func(t *state.Task, tb *tomb.Tomb) error {
-			ch <- true
-			<-ch
-			return nil
-		})
-	r.AddHandler("fail", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddHandler("block-undo", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "block-undo")
+		defer region.End()
+		return nil
+	}, func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
+		ch <- true
+		<-ch
+		return nil
+	})
+	r.AddHandler("fail", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "fail")
+		defer region.End()
 		return errors.New("BAM")
 	}, nil)
 
@@ -1072,9 +1140,9 @@ func (ts *taskRunnerSuite) TestPrematureChangeReady(c *C) {
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure() // Error
+	r.Ensure(ctx) // Error
 	r.Wait()
-	r.Ensure() // Block on undo
+	r.Ensure(ctx) // Block on undo
 	<-ch
 
 	defer func() {
@@ -1093,12 +1161,15 @@ func (ts *taskRunnerSuite) TestPrematureChangeReady(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestOptionalHandler(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 
 	r.AddOptionalHandler(func(t *state.Task) bool { return true },
-		func(t *state.Task, tomb *tomb.Tomb) error {
+		func(ctx context.Context, t *state.Task, tomb *tomb.Tomb) error {
+			region := trace.StartRegion(ctx, "HandlerFunc")
+			defer region.End()
 			return fmt.Errorf("optional handler error for %q", t.Kind())
 		}, nil)
 
@@ -1109,7 +1180,7 @@ func (ts *taskRunnerSuite) TestOptionalHandler(c *C) {
 	st.Unlock()
 
 	// Mark tasks as done.
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	r.Stop()
 
 	st.Lock()
@@ -1119,31 +1190,37 @@ func (ts *taskRunnerSuite) TestOptionalHandler(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestUndoSequence(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 
 	var events []string
 
-	r.AddHandler("do-with-undo",
-		func(t *state.Task, tb *tomb.Tomb) error {
-			events = append(events, fmt.Sprintf("do-with-undo:%s", t.ID()))
-			return nil
-		}, func(t *state.Task, tb *tomb.Tomb) error {
-			events = append(events, fmt.Sprintf("undo:%s", t.ID()))
-			return nil
-		})
-	r.AddHandler("do-no-undo",
-		func(t *state.Task, tb *tomb.Tomb) error {
-			events = append(events, fmt.Sprintf("do-no-undo:%s", t.ID()))
-			return nil
-		}, nil)
+	r.AddHandler("do-with-undo", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "do-with-undo")
+		defer region.End()
+		events = append(events, fmt.Sprintf("do-with-undo:%s", t.ID()))
+		return nil
+	}, func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "HandlerFunc")
+		defer region.End()
+		events = append(events, fmt.Sprintf("undo:%s", t.ID()))
+		return nil
+	})
+	r.AddHandler("do-no-undo", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "do-no-undo")
+		defer region.End()
+		events = append(events, fmt.Sprintf("do-no-undo:%s", t.ID()))
+		return nil
+	}, nil)
 
-	r.AddHandler("error-trigger",
-		func(t *state.Task, tb *tomb.Tomb) error {
-			events = append(events, fmt.Sprintf("do-with-error:%s", t.ID()))
-			return fmt.Errorf("error")
-		}, nil)
+	r.AddHandler("error-trigger", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "error-trigger")
+		defer region.End()
+		events = append(events, fmt.Sprintf("do-with-error:%s", t.ID()))
+		return fmt.Errorf("error")
+	}, nil)
 
 	st.Lock()
 	chg := st.NewChange("install", "...")
@@ -1178,7 +1255,7 @@ func (ts *taskRunnerSuite) TestUndoSequence(c *C) {
 
 	st.Unlock()
 
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	r.Stop()
 
 	c.Assert(events, DeepEquals, []string{
@@ -1202,8 +1279,16 @@ func (ts *taskRunnerSuite) TestUndoSequence(c *C) {
 func (ts *taskRunnerSuite) TestKnownTaskKinds(c *C) {
 	st := state.New(nil)
 	r := state.NewTaskRunner(st)
-	r.AddHandler("task-kind-1", func(t *state.Task, tb *tomb.Tomb) error { return nil }, nil)
-	r.AddHandler("task-kind-2", func(t *state.Task, tb *tomb.Tomb) error { return nil }, nil)
+	r.AddHandler("task-kind-1", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "task-kind-1")
+		defer region.End()
+		return nil
+	}, nil)
+	r.AddHandler("task-kind-2", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "task-kind-2")
+		defer region.End()
+		return nil
+	}, nil)
 
 	kinds := r.KnownTaskKinds()
 	sort.Strings(kinds)
@@ -1211,16 +1296,27 @@ func (ts *taskRunnerSuite) TestKnownTaskKinds(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestCleanup(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
 	defer r.Stop()
 
-	r.AddHandler("clean-it", func(t *state.Task, tb *tomb.Tomb) error { return nil }, nil)
-	r.AddHandler("other", func(t *state.Task, tb *tomb.Tomb) error { return nil }, nil)
+	r.AddHandler("clean-it", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "clean-it")
+		defer region.End()
+		return nil
+	}, nil)
+	r.AddHandler("other", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "other")
+		defer region.End()
+		return nil
+	}, nil)
 
 	called := 0
-	r.AddCleanup("clean-it", func(t *state.Task, tb *tomb.Tomb) error {
+	r.AddCleanup("clean-it", func(ctx context.Context, t *state.Task, tb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "clean-it"+" cleanup")
+		defer region.End()
 		called++
 		if called == 1 {
 			return fmt.Errorf("retry me")
@@ -1243,26 +1339,27 @@ func (ts *taskRunnerSuite) TestCleanup(c *C) {
 	}
 
 	// Mark tasks as done.
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 
 	// First time it errors, then it works, then it's ignored.
 	c.Assert(chgIsClean(), Equals, false)
 	c.Assert(called, Equals, 0)
-	r.Ensure()
+	r.Ensure(ctx)
 	r.Wait()
 	c.Assert(chgIsClean(), Equals, false)
 	c.Assert(called, Equals, 1)
-	r.Ensure()
+	r.Ensure(ctx)
 	r.Wait()
 	c.Assert(chgIsClean(), Equals, true)
 	c.Assert(called, Equals, 2)
-	r.Ensure()
+	r.Ensure(ctx)
 	r.Wait()
 	c.Assert(chgIsClean(), Equals, true)
 	c.Assert(called, Equals, 2)
 }
 
 func (ts *taskRunnerSuite) TestErrorCallbackCalledOnError(c *C) {
+	ctx := context.Background()
 	logbuf, restore := logger.MockLogger("TASKRUNNER: ")
 	defer restore()
 
@@ -1275,7 +1372,9 @@ func (ts *taskRunnerSuite) TestErrorCallbackCalledOnError(c *C) {
 		called = true
 	})
 
-	r.AddHandler("foo", func(t *state.Task, tomb *tomb.Tomb) error {
+	r.AddHandler("foo", func(ctx context.Context, t *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "foo")
+		defer region.End()
 		return fmt.Errorf("handler error for %q", t.Kind())
 	}, nil)
 
@@ -1286,7 +1385,7 @@ func (ts *taskRunnerSuite) TestErrorCallbackCalledOnError(c *C) {
 	st.Unlock()
 
 	// Mark tasks as done.
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	r.Stop()
 
 	st.Lock()
@@ -1300,6 +1399,7 @@ func (ts *taskRunnerSuite) TestErrorCallbackCalledOnError(c *C) {
 }
 
 func (ts *taskRunnerSuite) TestErrorCallbackNotCalled(c *C) {
+	ctx := context.Background()
 	sb := &stateBackend{}
 	st := state.New(sb)
 	r := state.NewTaskRunner(st)
@@ -1309,7 +1409,9 @@ func (ts *taskRunnerSuite) TestErrorCallbackNotCalled(c *C) {
 		called = true
 	})
 
-	r.AddHandler("foo", func(t *state.Task, tomb *tomb.Tomb) error {
+	r.AddHandler("foo", func(ctx context.Context, t *state.Task, tomb *tomb.Tomb) error {
+		region := trace.StartRegion(ctx, "foo")
+		defer region.End()
 		return nil
 	}, nil)
 
@@ -1320,7 +1422,7 @@ func (ts *taskRunnerSuite) TestErrorCallbackNotCalled(c *C) {
 	st.Unlock()
 
 	// Mark tasks as done.
-	ensureChange(c, r, sb, chg)
+	ensureChange(ctx, c, r, sb, chg)
 	r.Stop()
 
 	st.Lock()

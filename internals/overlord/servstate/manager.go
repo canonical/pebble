@@ -1,9 +1,11 @@
 package servstate
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math/rand"
+	"runtime/trace"
 	"slices"
 	"sort"
 	"strings"
@@ -40,7 +42,7 @@ type ServiceManager struct {
 }
 
 type LogManager interface {
-	ServiceStarted(service *plan.Service, logs *servicelog.RingBuffer)
+	ServiceStarted(ctx context.Context, service *plan.Service, logs *servicelog.RingBuffer)
 }
 
 type Restarter interface {
@@ -87,7 +89,9 @@ func (m *ServiceManager) getPlan() *plan.Plan {
 }
 
 // Ensure implements StateManager.Ensure.
-func (m *ServiceManager) Ensure() error {
+func (m *ServiceManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "ServiceManager.Ensure")
+	defer region.End()
 	return nil
 }
 
@@ -368,13 +372,14 @@ func (m *ServiceManager) SendSignal(services []string, signal string) error {
 // in the on-check-failure map for a service, tell the service to perform the
 // configured action (for example, "restart").
 func (m *ServiceManager) CheckFailed(name string) {
+	ctx := context.Background()
 	m.servicesLock.Lock()
 	defer m.servicesLock.Unlock()
 
 	for _, service := range m.services {
 		for checkName, action := range service.config.OnCheckFailure {
 			if checkName == name {
-				service.checkFailed(action)
+				service.checkFailed(ctx, action)
 			}
 		}
 	}

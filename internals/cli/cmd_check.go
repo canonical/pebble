@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strings"
 
 	"github.com/canonical/go-flags"
@@ -62,6 +64,8 @@ func init() {
 }
 
 func (cmd *cmdCheck) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdCheck.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -71,7 +75,7 @@ func (cmd *cmdCheck) Execute(args []string) error {
 		opts := client.RefreshCheckOptions{
 			Name: cmd.Positional.Check,
 		}
-		res, err := cmd.client.RefreshCheck(&opts)
+		res, err := cmd.client.RefreshCheck(ctx, &opts)
 		if err != nil {
 			return err
 		}
@@ -82,7 +86,7 @@ func (cmd *cmdCheck) Execute(args []string) error {
 		opts := client.ChecksOptions{
 			Names: []string{cmd.Positional.Check},
 		}
-		checks, err := cmd.client.Checks(&opts)
+		checks, err := cmd.client.Checks(ctx, &opts)
 		if err != nil {
 			return err
 		}
@@ -94,12 +98,12 @@ func (cmd *cmdCheck) Execute(args []string) error {
 
 	if info.Failures > 0 || info.Error != "" {
 		if info.ChangeID != "" {
-			logs, err := cmd.taskLogs(info.ChangeID)
+			logs, err := cmd.taskLogs(ctx, info.ChangeID)
 			if err != nil {
 				return fmt.Errorf("cannot get task logs for change %s: %w", info.ChangeID, err)
 			}
 			if logs == "" && info.PrevChangeID != "" {
-				logs, err = cmd.taskLogs(info.PrevChangeID)
+				logs, err = cmd.taskLogs(ctx, info.PrevChangeID)
 				if err != nil {
 					return fmt.Errorf("cannot get task logs for change %s: %w", info.PrevChangeID, err)
 				}
@@ -124,8 +128,10 @@ func (cmd *cmdCheck) writeText(info checkInfo) error {
 	return nil
 }
 
-func (cmd *cmdCheck) taskLogs(changeID string) (string, error) {
-	change, err := cmd.client.Change(changeID)
+func (cmd *cmdCheck) taskLogs(ctx context.Context, changeID string) (string, error) {
+	region := trace.StartRegion(ctx, "cmdCheck.taskLogs")
+	defer region.End()
+	change, err := cmd.client.Change(ctx, changeID)
 	if err != nil {
 		return "", err
 	}

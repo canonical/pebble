@@ -15,7 +15,9 @@
 package overlord
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"sync"
 
 	"github.com/canonical/pebble/internals/logger"
@@ -27,7 +29,7 @@ import (
 type StateManager interface {
 	// Ensure forces a complete evaluation of the current state.
 	// See StateEngine.Ensure for more details.
-	Ensure() error
+	Ensure(ctx context.Context) error
 }
 
 // StateStarterUp is optionally implemented by StateManager that have expensive
@@ -127,7 +129,9 @@ func (e *ensureError) Error() string {
 // that request, and report whether they found any critical issues. They
 // must not perform long running activities during that operation, though.
 // These should be performed in properly tracked changes and tasks.
-func (se *StateEngine) Ensure() error {
+func (se *StateEngine) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "StateEngine.Ensure")
+	defer region.End()
 	se.mgrLock.Lock()
 	defer se.mgrLock.Unlock()
 	if !se.startedUp {
@@ -138,7 +142,7 @@ func (se *StateEngine) Ensure() error {
 	}
 	var errs []error
 	for _, m := range se.managers {
-		err := m.Ensure()
+		err := m.Ensure(ctx)
 		if err != nil {
 			logger.Noticef("State ensure error: %v", err)
 			errs = append(errs, err)

@@ -65,10 +65,11 @@ type clientSuite struct {
 var _ = Suite(&clientSuite{})
 
 func (cs *clientSuite) SetUpTest(c *C) {
+	ctx := context.Background()
 	var err error
 	cs.cli, err = client.New(nil)
 	c.Assert(err, IsNil)
-	cs.cli.SetDoer(cs)
+	cs.cli.SetDoer(ctx, cs)
 	cs.err = nil
 	cs.req = nil
 	cs.reqs = nil
@@ -128,8 +129,9 @@ func (cs *clientSuite) TestNewBaseURLError(c *C) {
 }
 
 func (cs *clientSuite) TestClientDoReportsErrors(c *C) {
+	ctx := context.Background()
 	cs.err = errors.New("ouchie")
-	_, err := cs.cli.Requester().Do(context.Background(), &client.RequestOptions{
+	_, err := cs.cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.RawRequest,
 		Method: "GET",
 		Path:   "/",
@@ -145,7 +147,7 @@ func (cs *clientSuite) TestContextCancellation(c *C) {
 	cs.err = errors.New("ouchie")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel it right away
-	_, err := cs.cli.Requester().Do(ctx, &client.RequestOptions{
+	_, err := cs.cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.SyncRequest,
 		Method: "GET",
 		Path:   "/",
@@ -157,10 +159,11 @@ func (cs *clientSuite) TestContextCancellation(c *C) {
 }
 
 func (cs *clientSuite) TestClientWorks(c *C) {
+	ctx := context.Background()
 	var v []int
 	cs.rsp = `[1,2]`
 	reqBody := io.NopCloser(strings.NewReader(""))
-	resp, err := cs.cli.Requester().Do(context.Background(), &client.RequestOptions{
+	resp, err := cs.cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.RawRequest,
 		Method: "GET",
 		Path:   "/this",
@@ -179,7 +182,8 @@ func (cs *clientSuite) TestClientWorks(c *C) {
 }
 
 func (cs *clientSuite) TestClientDefaultsToNoAuthorization(c *C) {
-	_, _ = cs.cli.Requester().Do(context.Background(), &client.RequestOptions{
+	ctx := context.Background()
+	_, _ = cs.cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.RawRequest,
 		Method: "GET",
 		Path:   "/this",
@@ -190,82 +194,91 @@ func (cs *clientSuite) TestClientDefaultsToNoAuthorization(c *C) {
 }
 
 func (cs *clientSuite) TestClientSysInfo(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {"version": "1"}}`
-	sysInfo, err := cs.cli.SysInfo()
+	sysInfo, err := cs.cli.SysInfo(ctx)
 	c.Check(err, IsNil)
 	c.Check(sysInfo, DeepEquals, &client.SysInfo{Version: "1"})
 }
 
 func (cs *clientSuite) TestClientReportsOpError(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "error", "status": "potatoes"}`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Check(err, ErrorMatches, `.*server error: "potatoes"`)
 }
 
 func (cs *clientSuite) TestClientReportsOpErrorStr(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {},
 		"status": "Bad Request",
 		"status-code": 400,
 		"type": "error"
 	}`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Check(err, ErrorMatches, `.*server error: "Bad Request"`)
 }
 
 func (cs *clientSuite) TestClientReportsBadType(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "what"}`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Check(err, ErrorMatches, `.*expected sync response, got "what"`)
 }
 
 func (cs *clientSuite) TestClientReportsOuterJSONError(c *C) {
+	ctx := context.Background()
 	cs.rsp = "this isn't really json is it"
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Check(err, ErrorMatches, `.*invalid character .*`)
 }
 
 func (cs *clientSuite) TestClientReportsInnerJSONError(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": "this isn't really json is it"}`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Check(err, ErrorMatches, `.*cannot unmarshal.*`)
 }
 
 func (cs *clientSuite) TestClientAsync(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type":"async", "status-code": 202, "change": "42"}`
-	changeId, err := cs.cli.FakeAsyncRequest()
+	changeId, err := cs.cli.FakeAsyncRequest(ctx)
 	c.Assert(err, IsNil)
 	c.Assert(changeId, Equals, "42")
 }
 
 func (cs *clientSuite) TestClientMaintenance(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type":"sync", "result":{"series":"42"}, "maintenance": {"kind": "system-restart", "message": "system is restarting"}}`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Assert(err, IsNil)
-	c.Check(cs.cli.Maintenance().(*client.Error), DeepEquals, &client.Error{
+	c.Check(cs.cli.Maintenance(ctx).(*client.Error), DeepEquals, &client.Error{
 		Kind:    client.ErrorKindSystemRestart,
 		Message: "system is restarting",
 	})
 
 	cs.rsp = `{"type":"sync", "result":{"series":"42"}}`
-	_, err = cs.cli.SysInfo()
+	_, err = cs.cli.SysInfo(ctx)
 	c.Assert(err, IsNil)
-	c.Check(cs.cli.Maintenance(), Equals, error(nil))
+	c.Check(cs.cli.Maintenance(ctx), Equals, error(nil))
 }
 
 func (cs *clientSuite) TestClientAsyncOpMaintenance(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type":"async", "status-code": 202, "change": "42", "maintenance": {"kind": "system-restart", "message": "system is restarting"}}`
-	_, err := cs.cli.FakeAsyncRequest()
+	_, err := cs.cli.FakeAsyncRequest(ctx)
 	c.Assert(err, IsNil)
-	c.Check(cs.cli.Maintenance().(*client.Error), DeepEquals, &client.Error{
+	c.Check(cs.cli.Maintenance(ctx).(*client.Error), DeepEquals, &client.Error{
 		Kind:    client.ErrorKindSystemRestart,
 		Message: "system is restarting",
 	})
 
 	cs.rsp = `{"type":"async", "status-code": 202, "change": "42"}`
-	_, err = cs.cli.FakeAsyncRequest()
+	_, err = cs.cli.FakeAsyncRequest(ctx)
 	c.Assert(err, IsNil)
-	c.Check(cs.cli.Maintenance(), Equals, error(nil))
+	c.Check(cs.cli.Maintenance(ctx), Equals, error(nil))
 }
 
 func (cs *clientSuite) TestParseError(c *C) {
@@ -301,11 +314,12 @@ func (cs *clientSuite) TestParseError(c *C) {
 }
 
 func (cs *clientSuite) TestUserAgent(c *C) {
+	ctx := context.Background()
 	cli, err := client.New(&client.Config{UserAgent: "some-agent/9.87"})
 	c.Assert(err, IsNil)
-	cli.SetDoer(cs)
+	cli.SetDoer(ctx, cs)
 
-	resp, err := cli.Requester().Do(context.Background(), &client.RequestOptions{
+	resp, err := cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.RawRequest,
 		Method: "GET",
 		Path:   "/",
@@ -318,11 +332,12 @@ func (cs *clientSuite) TestUserAgent(c *C) {
 }
 
 func (cs *clientSuite) TestContentType(c *C) {
+	ctx := context.Background()
 	cli, err := client.New(&client.Config{})
 	c.Assert(err, IsNil)
-	cli.SetDoer(cs)
+	cli.SetDoer(ctx, cs)
 
-	resp, err := cli.Requester().Do(context.Background(), &client.RequestOptions{
+	resp, err := cli.Requester(ctx).Do(ctx, &client.RequestOptions{
 		Type:   client.RawRequest,
 		Method: "GET",
 		Path:   "/",
@@ -335,16 +350,18 @@ func (cs *clientSuite) TestContentType(c *C) {
 }
 
 func (cs *clientSuite) TestClientJSONError(c *C) {
+	ctx := context.Background()
 	cs.rsp = `some non-json error message`
-	_, err := cs.cli.SysInfo()
+	_, err := cs.cli.SysInfo(ctx)
 	c.Assert(err, ErrorMatches, `cannot obtain system details: cannot decode "some non-json error message": invalid char.*`)
 }
 
 func (cs *clientSuite) TestDebugPost(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result":["res1","res2"]}`
 
 	var result []string
-	err := cs.cli.DebugPost("do-something", []string{"param1", "param2"}, &result)
+	err := cs.cli.DebugPost(ctx, "do-something", []string{"param1", "param2"}, &result)
 	c.Check(err, IsNil)
 	c.Check(result, DeepEquals, []string{"res1", "res2"})
 	c.Check(cs.reqs, HasLen, 1)
@@ -356,10 +373,11 @@ func (cs *clientSuite) TestDebugPost(c *C) {
 }
 
 func (cs *clientSuite) TestDebugGet(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result":["res1","res2"]}`
 
 	var result []string
-	err := cs.cli.DebugGet("do-something", &result, map[string]string{"foo": "bar"})
+	err := cs.cli.DebugGet(ctx, "do-something", &result, map[string]string{"foo": "bar"})
 	c.Check(err, IsNil)
 	c.Check(result, DeepEquals, []string{"res1", "res2"})
 	c.Check(cs.reqs, HasLen, 1)
@@ -369,10 +387,11 @@ func (cs *clientSuite) TestDebugGet(c *C) {
 }
 
 func (cs *clientSuite) TestNonExistentSocketErrors(c *C) {
+	ctx := context.Background()
 	cli, err := client.New(&client.Config{Socket: "/tmp/not-the-droids-you-are-looking-for"})
 	c.Check(err, IsNil)
 
-	_, err = cli.SysInfo()
+	_, err = cli.SysInfo(ctx)
 	c.Check(err, NotNil)
 	var notFoundErr *client.SocketNotFoundError
 	c.Check(errors.As(err, &notFoundErr), Equals, true)
@@ -382,6 +401,7 @@ func (cs *clientSuite) TestNonExistentSocketErrors(c *C) {
 }
 
 func (cs *clientSuite) TestLatestWarningTime(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {
 			"version": "1.15.0",
@@ -393,7 +413,7 @@ func (cs *clientSuite) TestLatestWarningTime(c *C) {
 		"latest-warning": "2018-09-19T12:44:19.680362867Z"
 	}`
 
-	info, err := cs.cli.SysInfo()
+	info, err := cs.cli.SysInfo(ctx)
 	c.Assert(err, IsNil)
 	c.Check(info, DeepEquals, &client.SysInfo{
 		Version: "1.15.0",
@@ -403,11 +423,12 @@ func (cs *clientSuite) TestLatestWarningTime(c *C) {
 	c.Check(cs.req.URL.Path, Equals, "/v1/system-info")
 
 	// this could be done at the end of any sync method
-	latest := cs.cli.LatestWarningTime()
+	latest := cs.cli.LatestWarningTime(ctx)
 	c.Check(latest, Equals, time.Date(2018, 9, 19, 12, 44, 19, 680362867, time.UTC))
 }
 
 func (cs *clientSuite) TestClientIntegrationUnixSocket(c *C) {
+	ctx := context.Background()
 	testUsername := "foo"
 	testPassword := "bar"
 	listener, err := net.Listen("unix", cs.socketPath)
@@ -441,12 +462,13 @@ func (cs *clientSuite) TestClientIntegrationUnixSocket(c *C) {
 		BasicPassword: testPassword,
 	})
 	c.Assert(err, IsNil)
-	si, err := cli.SysInfo()
+	si, err := cli.SysInfo(ctx)
 	c.Check(err, IsNil)
 	c.Check(si.Version, Equals, "1")
 }
 
 func (cs *clientSuite) TestClientIntegrationHTTP(c *C) {
+	ctx := context.Background()
 	testUsername := "foo"
 	testPassword := "bar"
 	listener, err := net.Listen("tcp", ":0")
@@ -482,7 +504,7 @@ func (cs *clientSuite) TestClientIntegrationHTTP(c *C) {
 		BasicPassword: testPassword,
 	})
 	c.Assert(err, IsNil)
-	si, err := cli.SysInfo()
+	si, err := cli.SysInfo(ctx)
 	c.Check(err, IsNil)
 	c.Check(si.Version, Equals, "1")
 }
@@ -534,6 +556,7 @@ func (cs *clientSuite) TestGetWebsocketBasicAuth(c *C) {
 }
 
 func (cs *clientSuite) TestClientIntegrationHTTPS(c *C) {
+	ctx := context.Background()
 	clientTLSCerts := createTestClientTLSCerts(c)
 	serverTLSCerts, serverIDCert, serverFingerprint := createTestServerTLSCerts(c)
 
@@ -588,7 +611,7 @@ func (cs *clientSuite) TestClientIntegrationHTTPS(c *C) {
 		TLSClientIDCert: clientTLSCerts,
 	})
 	c.Assert(err, IsNil)
-	_, err = cli.SysInfo()
+	_, err = cli.SysInfo(ctx)
 	c.Assert(err, ErrorMatches, ".*cannot verify server: see TLS config options")
 
 	// 2. Client with TLSServerInsecure true should allow a HTTPS connection with the server.
@@ -599,7 +622,7 @@ func (cs *clientSuite) TestClientIntegrationHTTPS(c *C) {
 	})
 	c.Assert(err, IsNil)
 
-	cert, si, err := cli.SysInfoWithServerID()
+	cert, si, err := cli.SysInfoWithServerID(ctx)
 	c.Check(err, IsNil)
 	c.Check(si.Version, Equals, "1")
 	c.Check(cert, DeepEquals, serverIDCert)
@@ -617,7 +640,7 @@ func (cs *clientSuite) TestClientIntegrationHTTPS(c *C) {
 	})
 	c.Assert(err, IsNil)
 
-	cert, si, err = cli.SysInfoWithServerID()
+	cert, si, err = cli.SysInfoWithServerID(ctx)
 	c.Check(err, IsNil)
 	c.Check(si.Version, Equals, "1")
 	c.Check(cert, DeepEquals, serverIDCert)
@@ -635,7 +658,7 @@ func (cs *clientSuite) TestClientIntegrationHTTPS(c *C) {
 	})
 	c.Assert(err, IsNil)
 
-	cert, si, err = cli.SysInfoWithServerID()
+	cert, si, err = cli.SysInfoWithServerID(ctx)
 	c.Check(err, IsNil)
 	c.Check(si.Version, Equals, "1")
 	c.Check(cert, DeepEquals, serverIDCert)

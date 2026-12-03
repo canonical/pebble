@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/internals/logger"
 	"github.com/canonical/pebble/internals/osutil"
@@ -45,6 +46,8 @@ type execPayload struct {
 }
 
 func v1PostExec(c *Command, req *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(req.Context(), "v1PostExec")
+	defer traceTask.End()
 	var payload execPayload
 	decoder := json.NewDecoder(req.Body)
 	if err := decoder.Decode(&payload); err != nil {

@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"net/url"
 
 	"gopkg.in/check.v1"
@@ -23,6 +24,7 @@ import (
 )
 
 func (cs *clientSuite) TestHealthGet(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -36,7 +38,7 @@ func (cs *clientSuite) TestHealthGet(c *check.C) {
 		Level: client.AliveLevel,
 		Names: []string{"chk1", "chk3"},
 	}
-	health, err := cs.cli.Health(&opts)
+	health, err := cs.cli.Health(ctx, &opts)
 	c.Assert(err, check.IsNil)
 	c.Assert(health, check.Equals, true)
 	c.Assert(cs.req.Method, check.Equals, "GET")
@@ -48,6 +50,7 @@ func (cs *clientSuite) TestHealthGet(c *check.C) {
 }
 
 func (cs *clientSuite) TestHealthNilOptions(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -55,12 +58,13 @@ func (cs *clientSuite) TestHealthNilOptions(c *check.C) {
 		"result": {"healthy": true}
 	}`
 
-	health, err := cs.cli.Health(nil)
+	health, err := cs.cli.Health(ctx, nil)
 	c.Assert(err, check.IsNil)
 	c.Assert(health, check.Equals, true)
 	c.Assert(cs.req.URL.Query(), check.DeepEquals, url.Values{})
 }
 func (cs *clientSuite) TestHealthDefaultOptions(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 502,
@@ -70,7 +74,7 @@ func (cs *clientSuite) TestHealthDefaultOptions(c *check.C) {
 		}
 	}`
 
-	health, err := cs.cli.Health(&client.HealthOptions{})
+	health, err := cs.cli.Health(ctx, &client.HealthOptions{})
 	c.Assert(err, check.IsNil)
 	c.Assert(health, check.Equals, false)
 	c.Assert(cs.req.Method, check.Equals, "GET")
