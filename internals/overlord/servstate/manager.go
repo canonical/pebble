@@ -1,6 +1,7 @@
 package servstate
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math/rand"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gopkg.in/tomb.v2"
 
 	"github.com/canonical/pebble/internals/metrics"
 	"github.com/canonical/pebble/internals/overlord/restart"
@@ -37,6 +40,29 @@ type ServiceManager struct {
 	rand     *rand.Rand
 
 	logMgr LogManager
+
+	checkWaiter CheckWaiter
+
+	// tomb is the parent of every service's tomb, so that Stop can
+	// cancel and join them. Its keepalive goroutine is started lazily
+	// when the first service is created (see serviceForStart), and
+	// tombStarted records whether this has happened.
+	tomb        tomb.Tomb
+	tombStarted bool
+}
+
+// CheckWaiter blocks until a run of the named latch check succeeds
+// (returning nil) or its ctx is canceled (returning `ctx.Err()`). If
+// the check is missing from the plan (e.g. if it was removed after
+// the service was started), the function returns early with a
+// ChecksNotFound error. It should not be called while the services
+// lock is held.
+type CheckWaiter func(ctx context.Context, name string) error
+
+// SetCheckWaiter sets the function used to wait for latch checks to
+// succeed. It must be called before any services are started.
+func (m *ServiceManager) SetCheckWaiter(f CheckWaiter) {
+	m.checkWaiter = f
 }
 
 type LogManager interface {
@@ -91,17 +117,33 @@ func (m *ServiceManager) Ensure() error {
 	return nil
 }
 
-// Stop implements overlord.StateStopper and closes all service ring buffers
-// during daemon shutdown.
+// Stop implements overlord.StateStopper, closing all service ring buffers
+// and stopping and waiting for latch check waiters during daemon shutdown.
 func (m *ServiceManager) Stop() {
 	m.servicesLock.Lock()
-	defer m.servicesLock.Unlock()
+	m.tomb.Kill(nil)
+	tombStarted := m.tombStarted
+	m.servicesLock.Unlock()
 
-	for _, s := range m.services {
-		if s.logs != nil {
-			_ = s.logs.Close()
-		}
+	if tombStarted {
+		// Do not hold servicesLock while waiting. Only wait if the
+		// keep-alive was started, as a tomb that never ran a goroutine
+		// never dies.
+		_ = m.tomb.Wait()
 	}
+}
+
+// ensureTombStarted starts the manager's keepalive goroutine if it
+// hasn't been started yet. The caller must hold servicesLock.
+func (m *ServiceManager) ensureTombStarted() {
+	if m.tombStarted {
+		return
+	}
+	m.tomb.Go(func() error {
+		<-m.tomb.Dying()
+		return nil
+	})
+	m.tombStarted = true
 }
 
 type ServiceInfo struct {
@@ -110,6 +152,7 @@ type ServiceInfo struct {
 	Current      ServiceStatus
 	CurrentSince time.Time
 	Outdated     bool
+	Latching     bool
 }
 
 type ServiceStartup string
@@ -166,6 +209,7 @@ func (m *ServiceManager) Services(names []string) ([]*ServiceInfo, error) {
 		if s, ok := m.services[name]; ok {
 			info.Current = stateToStatus(s.state)
 			info.CurrentSince = s.currentSince
+			info.Latching = s.state == stateLatching
 
 			var workload *workloads.Workload
 			if ws != nil {
@@ -193,7 +237,7 @@ func (m *ServiceManager) StopTimeout() time.Duration {
 			continue
 		}
 		switch service.state {
-		case stateStarting, stateRunning, stateTerminating:
+		case stateStarting, stateLatching, stateRunning, stateTerminating:
 			if service.killDelay() > maxDuration {
 				maxDuration = service.killDelay()
 			}
@@ -207,7 +251,7 @@ func (m *ServiceManager) StopTimeout() time.Duration {
 
 func stateToStatus(state serviceState) ServiceStatus {
 	switch state {
-	case stateStarting, stateRunning:
+	case stateStarting, stateLatching, stateRunning:
 		return StatusActive
 	case stateTerminating, stateKilling, stateStopped:
 		return StatusInactive
@@ -364,7 +408,7 @@ func (m *ServiceManager) SendSignal(services []string, signal string) error {
 	return nil
 }
 
-// CheckFailed response to a health check failure. If the given check name is
+// CheckFailed responds to a health check failure. If the given check name is
 // in the on-check-failure map for a service, tell the service to perform the
 // configured action (for example, "restart").
 func (m *ServiceManager) CheckFailed(name string) {
@@ -414,6 +458,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	pruneLimit := now.Add(-pruneWait)
 	for name, s := range m.services {
 		if stateToStatus(s.state) == StatusInactive && s.currentSince.Before(pruneLimit) {
+			s.tomb.Kill(nil)
 			delete(m.services, name)
 		}
 	}
@@ -430,6 +475,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 		})
 		excess := max(len(inactive)-maxServiceData, 0)
 		for i := range excess {
+			inactive[i].tomb.Kill(nil)
 			delete(m.services, inactive[i].config.Name)
 		}
 	}
@@ -466,7 +512,7 @@ func servicesToStop(m *ServiceManager) ([][]string, error) {
 		var notStopped []string
 		for _, name := range services {
 			s := m.services[name]
-			if s != nil && (s.state == stateStarting || s.state == stateRunning || s.state == stateBackoff) {
+			if s != nil && (s.state == stateStarting || s.state == stateLatching || s.state == stateRunning || s.state == stateBackoff) {
 				notStopped = append(notStopped, name)
 			}
 		}
