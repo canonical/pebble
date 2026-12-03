@@ -58,6 +58,7 @@ func (s *daemonSuite) TestHTTPSOpenAccess(c *C) {
 			},
 		},
 	}
+	defer httpsClient.CloseIdleConnections()
 
 	request, err := http.NewRequest("GET", fmt.Sprintf("https://localhost:%d/v1/health", port), nil)
 	c.Assert(err, IsNil)
@@ -115,6 +116,7 @@ func (s *daemonSuite) TestHTTPSUserAccessFail(c *C) {
 			},
 		},
 	}
+	defer httpsClient.CloseIdleConnections()
 
 	request, err := http.NewRequest("GET", fmt.Sprintf("https://localhost:%d/v1/checks", port), nil)
 	c.Assert(err, IsNil)
@@ -171,6 +173,7 @@ pairing:
 			},
 		},
 	}
+	defer httpsClient.CloseIdleConnections()
 
 	// Enable pairing window
 	pairingMgr := d.overlord.PairingManager()
