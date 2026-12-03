@@ -17,12 +17,15 @@ package daemon
 import (
 	"bytes"
 	"net/http"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/internals/logger"
 	"github.com/canonical/pebble/internals/metrics"
 )
 
 func v1GetMetrics(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetMetrics")
+	defer traceTask.End()
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var buf bytes.Buffer
 		metricsWriter := metrics.NewOpenTelemetryWriter(&buf)

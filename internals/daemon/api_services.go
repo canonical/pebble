@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime/trace"
 	"sort"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type serviceInfo struct {
 }
 
 func v1GetServices(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetServices")
+	defer traceTask.End()
 	names := strutil.MultiCommaSeparatedList(r.URL.Query()["names"])
 
 	servmgr := overlordServiceManager(c.d.overlord)
@@ -62,6 +65,8 @@ func v1GetServices(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1PostServices(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostServices")
+	defer traceTask.End()
 	var payload struct {
 		Action   string   `json:"action"`
 		Services []string `json:"services"`
@@ -242,10 +247,14 @@ func v1PostServices(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1GetService(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetService")
+	defer traceTask.End()
 	return BadRequest("not implemented")
 }
 
 func v1PostService(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostService")
+	defer traceTask.End()
 	return BadRequest("not implemented")
 }
 

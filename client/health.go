@@ -17,6 +17,7 @@ package client
 import (
 	"context"
 	"net/url"
+	"runtime/trace"
 )
 
 // HealthOptions holds query options to pass to a Health call.
@@ -35,7 +36,11 @@ type healthInfo struct {
 }
 
 // Health fetches healthy status of specified checks.
-func (client *Client) Health(opts *HealthOptions) (health bool, err error) {
+func (client *Client) Health(ctx context.Context, opts *HealthOptions) (health bool, err error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Health")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Health")
+	defer region.End()
 	if opts == nil {
 		opts = &HealthOptions{}
 	}
@@ -48,7 +53,7 @@ func (client *Client) Health(opts *HealthOptions) (health bool, err error) {
 	}
 
 	var info healthInfo
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/health",

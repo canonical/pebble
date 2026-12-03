@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"runtime/trace"
 	"time"
 )
 
@@ -95,13 +96,17 @@ type changeAndData struct {
 var changeIDRegexp = regexp.MustCompile(`^[a-z0-9]+$`)
 
 // Change fetches information about a Change given its ID.
-func (client *Client) Change(id string) (*Change, error) {
+func (client *Client) Change(ctx context.Context, id string) (*Change, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Change")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Change")
+	defer region.End()
 	if !changeIDRegexp.MatchString(id) {
 		return nil, fmt.Errorf("invalid change ID %q", id)
 	}
 
 	var chgd changeAndData
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/changes/" + id,
@@ -119,7 +124,11 @@ func (client *Client) Change(id string) (*Change, error) {
 }
 
 // Abort attempts to abort a change that is not yet ready.
-func (client *Client) Abort(id string) (*Change, error) {
+func (client *Client) Abort(ctx context.Context, id string) (*Change, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Abort")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Abort")
+	defer region.End()
 	if !changeIDRegexp.MatchString(id) {
 		return nil, fmt.Errorf("invalid change ID %q", id)
 	}
@@ -135,7 +144,7 @@ func (client *Client) Abort(id string) (*Change, error) {
 	}
 
 	var chg Change
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/changes/" + id,
@@ -180,7 +189,11 @@ type ChangesOptions struct {
 }
 
 // Changes fetches information for the changes specified.
-func (client *Client) Changes(opts *ChangesOptions) ([]*Change, error) {
+func (client *Client) Changes(ctx context.Context, opts *ChangesOptions) ([]*Change, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Changes")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Changes")
+	defer region.End()
 	query := url.Values{}
 	if opts != nil {
 		if opts.Selector != 0 {
@@ -192,7 +205,7 @@ func (client *Client) Changes(opts *ChangesOptions) ([]*Change, error) {
 	}
 
 	var chgds []changeAndData
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/changes",
@@ -225,7 +238,11 @@ type WaitChangeOptions struct {
 // WaitChange waits for the change to be finished. If the wait operation
 // succeeds, the returned Change.Err string will be non-empty if the change
 // itself had an error.
-func (client *Client) WaitChange(id string, opts *WaitChangeOptions) (*Change, error) {
+func (client *Client) WaitChange(ctx context.Context, id string, opts *WaitChangeOptions) (*Change, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.WaitChange")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.WaitChange")
+	defer region.End()
 	if !changeIDRegexp.MatchString(id) {
 		return nil, fmt.Errorf("invalid change ID %q", id)
 	}
@@ -237,7 +254,7 @@ func (client *Client) WaitChange(id string, opts *WaitChangeOptions) (*Change, e
 		query.Set("timeout", opts.Timeout.String())
 	}
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/changes/" + id + "/wait",

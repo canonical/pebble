@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 
@@ -35,6 +36,7 @@ services:
 `
 
 func (s *apiSuite) TestGetPlanErrors(c *C) {
+	ctx := context.Background()
 	tests := []struct {
 		url     string
 		status  int
@@ -44,7 +46,7 @@ func (s *apiSuite) TestGetPlanErrors(c *C) {
 		{"/v1/layers?format=foo", 400, `invalid format "foo"`},
 	}
 
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	planCmd := apiCmd("/v1/plan")
 
 	for _, test := range tests {
@@ -61,8 +63,9 @@ func (s *apiSuite) TestGetPlanErrors(c *C) {
 }
 
 func (s *apiSuite) TestGetPlan(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, planLayer)
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	planCmd := apiCmd("/v1/plan")
 
 	req, err := http.NewRequest("GET", "/v1/plan?format=yaml", nil)
@@ -99,6 +102,7 @@ func (s *apiSuite) planLayersHasLen(c *C, expectedLen int) {
 }
 
 func (s *apiSuite) TestLayersErrors(c *C) {
+	ctx := context.Background()
 	tests := []struct {
 		payload string
 		status  int
@@ -111,7 +115,7 @@ func (s *apiSuite) TestLayersErrors(c *C) {
 		{`{"action": "add", "label": "x", "format": "yaml", "layer": "@"}`, 400, `cannot parse layer YAML: .*`},
 	}
 
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	layersCmd := apiCmd("/v1/layers")
 
 	for _, test := range tests {
@@ -128,11 +132,12 @@ func (s *apiSuite) TestLayersErrors(c *C) {
 }
 
 func (s *apiSuite) TestLayersAddAppend(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
 	writeTestLayer(s.pebbleDir, planLayer)
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	layersCmd := apiCmd("/v1/layers")
 
 	payload := `{"action": "add", "label": "foo", "format": "yaml", "layer": "services:\n dynamic:\n  override: replace\n  command: echo dynamic\n"}`
@@ -160,8 +165,9 @@ services:
 }
 
 func (s *apiSuite) TestLayersAddCombine(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, planLayer)
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	layersCmd := apiCmd("/v1/layers")
 
 	payload := `{"action": "add", "combine": true, "label": "base", "format": "yaml", "layer": "services:\n dynamic:\n  override: replace\n  command: echo dynamic\n"}`
@@ -187,8 +193,9 @@ services:
 }
 
 func (s *apiSuite) TestLayersCombineFormatError(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, planLayer)
-	_ = s.daemon(c)
+	_ = s.daemon(ctx, c)
 	layersCmd := apiCmd("/v1/layers")
 
 	payload := `{"action": "add", "combine": true, "label": "base", "format": "yaml", "layer": "services:\n dynamic:\n  command: echo dynamic\n"}`

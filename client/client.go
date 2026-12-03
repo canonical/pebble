@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"runtime/trace"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -264,7 +265,11 @@ func New(config *Config) (*Client, error) {
 	return client, nil
 }
 
-func (client *Client) Requester() Requester {
+func (client *Client) Requester(ctx context.Context) Requester {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Requester")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Requester")
+	defer region.End()
 	return client.requester
 }
 
@@ -274,18 +279,30 @@ func (client *Client) getTaskWebsocket(taskID, websocketID string) (clientWebsoc
 }
 
 // CloseIdleConnections closes any API connections that are currently unused.
-func (client *Client) CloseIdleConnections() {
-	client.Requester().Transport().CloseIdleConnections()
+func (client *Client) CloseIdleConnections(ctx context.Context) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.CloseIdleConnections")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.CloseIdleConnections")
+	defer region.End()
+	client.Requester(ctx).Transport().CloseIdleConnections()
 }
 
 // Maintenance returns an error reflecting the daemon maintenance status or nil.
-func (client *Client) Maintenance() error {
+func (client *Client) Maintenance(ctx context.Context) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Maintenance")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Maintenance")
+	defer region.End()
 	return client.maintenance
 }
 
 // LatestWarningTime returns the most recent time a warning notice was
 // repeated, or the zero value if there are no warnings.
-func (client *Client) LatestWarningTime() time.Time {
+func (client *Client) LatestWarningTime(ctx context.Context) time.Time {
+	ctx, traceTask := trace.NewTask(ctx, "Client.LatestWarningTime")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.LatestWarningTime")
+	defer region.End()
 	return client.latestWarning
 }
 
@@ -310,6 +327,8 @@ func (e ConnectionError) Unwrap() error {
 }
 
 func (rq *defaultRequester) dispatch(ctx context.Context, method, urlpath string, query url.Values, headers map[string]string, body io.Reader) (*http.Response, error) {
+	region := trace.StartRegion(ctx, "defaultRequester.dispatch")
+	defer region.End()
 	// Do not mutate the requester baseURL.
 	u := *rq.baseURL
 	u.Path = path.Join(rq.baseURL.Path, urlpath)
@@ -359,6 +378,8 @@ func FakeDoRetry(retry, timeout time.Duration) (restore func()) {
 
 // retry builds in a retry mechanism for GET failures.
 func (rq *defaultRequester) retry(ctx context.Context, method, urlpath string, query url.Values, headers map[string]string, body io.Reader) (*http.Response, error) {
+	region := trace.StartRegion(ctx, "defaultRequester.retry")
+	defer region.End()
 	retry := time.NewTicker(doRetry)
 	defer retry.Stop()
 	timeout := time.After(doTimeout)
@@ -388,6 +409,8 @@ func (rq *defaultRequester) retry(ctx context.Context, method, urlpath string, q
 // Do performs the HTTP request according to the provided options, possibly retrying GET requests
 // if appropriate for the status reported by the server.
 func (rq *defaultRequester) Do(ctx context.Context, opts *RequestOptions) (*RequestResponse, error) {
+	region := trace.StartRegion(ctx, "defaultRequester.Do")
+	defer region.End()
 	httpResp, err := rq.retry(ctx, opts.Method, opts.Path, opts.Query, opts.Headers, opts.Body)
 	if err != nil {
 		return nil, err
@@ -558,10 +581,14 @@ type SysInfo struct {
 }
 
 // SysInfo gets system information from the remote API.
-func (client *Client) SysInfo() (*SysInfo, error) {
+func (client *Client) SysInfo(ctx context.Context) (*SysInfo, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.SysInfo")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.SysInfo")
+	defer region.End()
 	var sysInfo SysInfo
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/system-info",
@@ -583,7 +610,11 @@ type debugAction struct {
 }
 
 // DebugPost sends a POST debug action to the server with the provided parameters.
-func (client *Client) DebugPost(action string, params any, result any) error {
+func (client *Client) DebugPost(ctx context.Context, action string, params any, result any) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.DebugPost")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.DebugPost")
+	defer region.End()
 	body, err := json.Marshal(debugAction{
 		Action: action,
 		Params: params,
@@ -592,7 +623,7 @@ func (client *Client) DebugPost(action string, params any, result any) error {
 		return err
 	}
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/debug",
@@ -609,12 +640,16 @@ func (client *Client) DebugPost(action string, params any, result any) error {
 }
 
 // DebugGet sends a GET debug action to the server with the provided parameters.
-func (client *Client) DebugGet(action string, result any, params map[string]string) error {
+func (client *Client) DebugGet(ctx context.Context, action string, result any, params map[string]string) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.DebugGet")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.DebugGet")
+	defer region.End()
 	urlParams := url.Values{"action": []string{action}}
 	for k, v := range params {
 		urlParams.Set(k, v)
 	}
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/debug",

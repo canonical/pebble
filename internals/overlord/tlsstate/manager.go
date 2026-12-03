@@ -16,6 +16,7 @@
 package tlsstate
 
 import (
+	"context"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -29,6 +30,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime/trace"
 	"strings"
 	"sync"
 	"time"
@@ -243,7 +245,9 @@ func (m *TLSManager) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, err
 }
 
 // Ensure implements StateManager.Ensure.
-func (m *TLSManager) Ensure() error {
+func (m *TLSManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "TLSManager.Ensure")
+	defer region.End()
 	return nil
 }
 

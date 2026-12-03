@@ -16,11 +16,13 @@
 package overlord
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/trace"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -103,11 +105,9 @@ const (
 // Overlord is the central manager of the system, keeping track
 // of all available state managers and related helpers.
 type Overlord struct {
-	pebbleDir string
-	stateEng  *StateEngine
-
-	// ensure loop
-	loopTomb    tomb.Tomb
+	pebbleDir   string
+	stateEng    *StateEngine
+	loopTomb    *tomb.Tomb
 	loopProceed chan struct{}
 	ensureLock  sync.Mutex
 	ensureTimer *time.Timer
@@ -135,14 +135,16 @@ type Overlord struct {
 }
 
 // New creates an Overlord with all its state managers.
-func New(opts *Options) (*Overlord, error) {
-
+func New(ctx context.Context, opts *Options) (*Overlord, error) {
+	region := trace.StartRegion(ctx, "New")
+	defer region.End()
 	o := &Overlord{
 		pebbleDir:   opts.PebbleDir,
 		inited:      true,
 		extension:   opts.Extension,
 		loopProceed: make(chan struct{}),
 	}
+	o.loopTomb, _ = tomb.WithContext(ctx)
 
 	if !filepath.IsAbs(o.pebbleDir) {
 		return nil, fmt.Errorf("directory %q must be absolute", o.pebbleDir)
@@ -480,6 +482,7 @@ func (o *Overlord) Loop() {
 }
 
 func (o *Overlord) loop() error {
+	ctx := context.Background()
 	select {
 	case <-o.loopProceed:
 		// Proceed with the loop.
@@ -491,7 +494,7 @@ func (o *Overlord) loop() error {
 		o.ensureTimerReset()
 		// in case of errors engine logs them,
 		// continue to the next Ensure() try for now
-		o.stateEng.Ensure()
+		o.stateEng.Ensure(ctx)
 		o.ensureDidRun()
 		pruneC := pruneTickerC(o.pruneTicker)
 		select {
@@ -526,7 +529,9 @@ func (o *Overlord) Stop() error {
 	return err
 }
 
-func (o *Overlord) settle(timeout time.Duration, beforeCleanups func()) error {
+func (o *Overlord) settle(ctx context.Context, timeout time.Duration, beforeCleanups func()) error {
+	region := trace.StartRegion(ctx, "Overlord.settle")
+	defer region.End()
 	if err := o.StartUp(); err != nil {
 		return err
 	}
@@ -559,7 +564,7 @@ func (o *Overlord) settle(timeout time.Duration, beforeCleanups func()) error {
 			return err
 		}
 		next := o.ensureTimerReset()
-		err := o.stateEng.Ensure()
+		err := o.stateEng.Ensure(ctx)
 		switch ee := err.(type) {
 		case nil:
 		case *ensureError:
@@ -601,8 +606,10 @@ func (o *Overlord) settle(timeout time.Duration, beforeCleanups func()) error {
 // reach the clean state. Chiefly for tests. Cannot be used in
 // conjunction with Loop. If timeout is non-zero and settling takes
 // longer than timeout, returns an error. Calls StartUp as well.
-func (o *Overlord) Settle(timeout time.Duration) error {
-	return o.settle(timeout, nil)
+func (o *Overlord) Settle(ctx context.Context, timeout time.Duration) error {
+	region := trace.StartRegion(ctx, "Overlord.Settle")
+	defer region.End()
+	return o.settle(ctx, timeout, nil)
 }
 
 // SettleObserveBeforeCleanups runs first a state engine Ensure and
@@ -613,8 +620,10 @@ func (o *Overlord) Settle(timeout time.Duration) error {
 // callback before doing that. Chiefly for tests. Cannot be used in
 // conjunction with Loop. If timeout is non-zero and settling takes
 // longer than timeout, returns an error. Calls StartUp as well.
-func (o *Overlord) SettleObserveBeforeCleanups(timeout time.Duration, beforeCleanups func()) error {
-	return o.settle(timeout, beforeCleanups)
+func (o *Overlord) SettleObserveBeforeCleanups(ctx context.Context, timeout time.Duration, beforeCleanups func()) error {
+	region := trace.StartRegion(ctx, "Overlord.SettleObserveBeforeCleanups")
+	defer region.End()
+	return o.settle(ctx, timeout, beforeCleanups)
 }
 
 // State returns the system state managed by the overlord.
@@ -681,18 +690,23 @@ func (o *Overlord) PairingManager() *pairingstate.PairingManager {
 
 // Fake creates an Overlord without any managers and with a backend
 // not using disk. Managers can be added with AddManager. For testing.
-func Fake() *Overlord {
-	return FakeWithState(nil)
+func Fake(ctx context.Context) *Overlord {
+	region := trace.StartRegion(ctx, "Fake")
+	defer region.End()
+	return FakeWithState(ctx, nil)
 }
 
 // FakeWithState creates an Overlord without any managers and
 // with a backend not using disk. Managers can be added with AddManager. For
 // testing.
-func FakeWithState(handleRestart func(restart.RestartType)) *Overlord {
+func FakeWithState(ctx context.Context, handleRestart func(restart.RestartType)) *Overlord {
+	region := trace.StartRegion(ctx, "FakeWithState")
+	defer region.End()
 	o := &Overlord{
 		inited:      false,
 		loopProceed: make(chan struct{}),
 	}
+	o.loopTomb, _ = tomb.WithContext(ctx)
 	// create the loop goroutine
 	o.loopTomb.Go(o.loop)
 

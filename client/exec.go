@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/trace"
 	"time"
 
 	"github.com/canonical/pebble/internals/wsutil"
@@ -112,7 +113,11 @@ type ExecProcess struct {
 
 // Exec starts a command with the given options, returning a value
 // representing the process.
-func (client *Client) Exec(opts *ExecOptions) (*ExecProcess, error) {
+func (client *Client) Exec(ctx context.Context, opts *ExecOptions) (*ExecProcess, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Exec")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Exec")
+	defer region.End()
 	// Set up stdin/stdout defaults.
 	stdin := opts.Stdin
 	if stdin == nil {
@@ -150,7 +155,7 @@ func (client *Client) Exec(opts *ExecOptions) (*ExecProcess, error) {
 		return nil, fmt.Errorf("cannot encode JSON payload: %w", err)
 	}
 	var result execResult
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   AsyncRequest,
 		Method: "POST",
 		Path:   "/v1/exec",
@@ -226,14 +231,16 @@ func (client *Client) Exec(opts *ExecOptions) (*ExecProcess, error) {
 // Wait waits for the command process to finish. The returned error is nil if
 // the process runs successfully and returns a zero exit code. If the command
 // fails with a nonzero exit code, the error is of type *ExitError.
-func (p *ExecProcess) Wait() error {
+func (p *ExecProcess) Wait(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "ExecProcess.Wait")
+	defer region.End()
 	// Wait till the command (change) is finished.
 	waitOpts := &WaitChangeOptions{}
 	if p.timeout != 0 {
 		// A little more than the command timeout to ensure that happens first
 		waitOpts.Timeout = p.timeout + time.Second
 	}
-	change, err := p.client.WaitChange(p.changeID, waitOpts)
+	change, err := p.client.WaitChange(ctx, p.changeID, waitOpts)
 	if err != nil {
 		return fmt.Errorf("cannot wait for command to finish: %w", err)
 	}

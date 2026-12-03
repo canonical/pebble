@@ -15,11 +15,13 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/trace"
 	"strconv"
 	"syscall"
 	"time"
@@ -98,20 +100,24 @@ func init() {
 }
 
 func (rcmd *cmdRun) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdRun.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
 
-	rcmd.run(nil)
+	rcmd.run(ctx, nil)
 
 	return nil
 }
 
-func (rcmd *cmdRun) run(ready chan<- func()) {
+func (rcmd *cmdRun) run(ctx context.Context, ready chan<- func()) {
+	region := trace.StartRegion(ctx, "cmdRun.run")
+	defer region.End()
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
-	if err := runDaemon(rcmd, sigs, ready); err != nil {
+	if err := runDaemon(ctx, rcmd, sigs, ready); err != nil {
 		switch {
 		case errors.Is(err, daemon.ErrRestartSocket):
 			// No "error: " prefix as this isn't an error.
@@ -186,13 +192,15 @@ func setupTLSOptions(pebbleDir, httpsAddress string, persist overlord.PersistMod
 	return tlsstate.Options{Signer: idSigner}, nil
 }
 
-func runDaemon(rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
+func runDaemon(ctx context.Context, rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
+	region := trace.StartRegion(ctx, "runDaemon")
+	defer region.End()
 	err := reaper.Start()
 	if err != nil {
 		return fmt.Errorf("cannot start child process reaper: %w", err)
 	}
 	defer func() {
-		err := reaper.Stop()
+		err := reaper.Stop(ctx)
 		if err != nil {
 			logger.Noticef("Cannot stop child process reaper: %v", err)
 		}
@@ -233,7 +241,7 @@ func runDaemon(rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
 	}
 	dopts.TLSOptions = tlsOpts
 
-	d, err := daemon.New(&dopts)
+	d, err := daemon.New(ctx, &dopts)
 	if err != nil {
 		return err
 	}
@@ -284,7 +292,7 @@ func runDaemon(rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
 		if err != nil {
 			return fmt.Errorf("cannot read identities: %w", err)
 		}
-		err = rcmd.client.ReplaceIdentities(identities)
+		err = rcmd.client.ReplaceIdentities(ctx, identities)
 		if err != nil {
 			return fmt.Errorf("cannot replace identities: %w", err)
 		}
@@ -303,7 +311,7 @@ func runDaemon(rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
 	if !rcmd.Hold {
 		// Start the default services (those configured with startup: enabled).
 		servopts := client.ServiceOptions{}
-		changeID, err := rcmd.client.AutoStart(&servopts)
+		changeID, err := rcmd.client.AutoStart(ctx, &servopts)
 		if err != nil {
 			logger.Noticef("Cannot start default services: %v", err)
 		} else {
@@ -311,7 +319,7 @@ func runDaemon(rcmd *cmdRun, ch chan os.Signal, ready chan<- func()) error {
 			// the ready channel (for the "enter" command).
 			go func() {
 				logger.Debugf("Waiting for default services to autostart with change %s.", changeID)
-				_, err := rcmd.client.WaitChange(changeID, nil)
+				_, err := rcmd.client.WaitChange(ctx, changeID, nil)
 				if err != nil {
 					logger.Noticef("Cannot wait for autostart change %s: %v", changeID, err)
 				} else {
@@ -349,7 +357,7 @@ out:
 	// Close the client idle connection to the server (self connection) before we
 	// start with the HTTP/HTTPS shutdown process. This will speed up the server
 	// shutdown, and allow the Pebble process to exit faster.
-	rcmd.client.CloseIdleConnections()
+	rcmd.client.CloseIdleConnections(ctx)
 
 	return d.Stop(ch)
 }

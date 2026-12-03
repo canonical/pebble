@@ -18,12 +18,15 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/internals/logger"
 	"github.com/canonical/pebble/internals/overlord/state"
 )
 
 func v1GetTaskWebsocket(c *Command, req *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(req.Context(), "v1GetTaskWebsocket")
+	defer traceTask.End()
 	taskID := req.PathValue("taskID")
 	websocketID := req.PathValue("websocketID")
 

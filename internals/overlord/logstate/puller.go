@@ -15,6 +15,8 @@
 package logstate
 
 import (
+	"context"
+	"runtime/trace"
 	"sync"
 
 	"gopkg.in/tomb.v2"
@@ -28,8 +30,7 @@ import (
 type logPuller struct {
 	iterator servicelog.Iterator
 	entryCh  chan<- servicelog.Entry
-
-	tomb tomb.Tomb
+	tomb     *tomb.Tomb
 }
 
 // loop pulls logs off the iterator and sends them on the entryCh.
@@ -66,31 +67,33 @@ type pullerGroup struct {
 	// Currently active logPullers, indexed by service name
 	pullers map[string]*logPuller
 	// Mutex for pullers map
-	mu sync.RWMutex
-
-	tomb tomb.Tomb
+	mu   sync.RWMutex
+	tomb *tomb.Tomb
 }
 
-func newPullerGroup(targetName string) *pullerGroup {
+func newPullerGroup(ctx context.Context, targetName string) *pullerGroup {
+	region := trace.StartRegion(ctx, "newPullerGroup")
+	defer region.End()
 	pg := &pullerGroup{
 		targetName: targetName,
 		pullers:    map[string]*logPuller{},
 	}
-	// This goroutine lives for the lifetime of the pullerGroup. This is so that,
-	// if needed, we can safely remove all pullers and then add more, without
-	// causing a panic (tombs can't be reused once all the tracked goroutines
-	// have finished).
+	pg.tomb, _ = tomb.WithContext(ctx)
 	pg.tomb.Go(func() error {
+		ctx := pg.tomb.Context(nil)
+		region := trace.StartRegion(ctx, "newPullerGroup")
+		defer region.End()
 		<-pg.tomb.Dying()
 		return nil
 	})
-
 	return pg
 }
 
 // Add adds a new puller to the group. This puller will read from the given
 // buffer, and send parsed logs on the provided channel.
-func (pg *pullerGroup) Add(serviceName string, buffer *servicelog.RingBuffer, entryCh chan<- servicelog.Entry) {
+func (pg *pullerGroup) Add(ctx context.Context, serviceName string, buffer *servicelog.RingBuffer, entryCh chan<- servicelog.Entry) {
+	region := trace.StartRegion(ctx, "pullerGroup.Add")
+	defer region.End()
 	pg.mu.Lock()
 	defer pg.mu.Unlock()
 
@@ -102,6 +105,7 @@ func (pg *pullerGroup) Add(serviceName string, buffer *servicelog.RingBuffer, en
 		iterator: buffer.TailIterator(),
 		entryCh:  entryCh,
 	}
+	lp.tomb, _ = tomb.WithContext(ctx)
 	lp.tomb.Go(lp.loop)
 	pg.tomb.Go(lp.tomb.Wait)
 

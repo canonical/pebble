@@ -15,6 +15,7 @@
 package cli_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -168,6 +169,7 @@ warning: |
 }
 
 func (s *warningSuite) TestCommandWithWarnings(c *check.C) {
+	ctx := context.Background()
 	var responseTimestamp time.Time
 
 	timesCalled := 0
@@ -215,7 +217,7 @@ func (s *warningSuite) TestCommandWithWarnings(c *check.C) {
 		}).ParseArgs([]string{"version"})
 		c.Assert(err, check.IsNil)
 
-		latest := client.LatestWarningTime()
+		latest := client.LatestWarningTime(ctx)
 		if expectedCount == 0 {
 			c.Check(latest, check.Equals, time.Time{})
 		} else {

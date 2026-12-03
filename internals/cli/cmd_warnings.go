@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"runtime/trace"
 	"strings"
 	"time"
 	"unicode"
@@ -70,6 +72,8 @@ func init() {
 }
 
 func (cmd *cmdWarnings) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdWarnings.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -87,7 +91,7 @@ func (cmd *cmdWarnings) Execute(args []string) error {
 		options.After = state.WarningsLastOkayed
 	}
 
-	warnings, err := cmd.client.Notices(options)
+	warnings, err := cmd.client.Notices(ctx, options)
 	if err != nil {
 		return fmt.Errorf("cannot get notices: %w", err)
 	}

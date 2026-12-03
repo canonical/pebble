@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"net/http"
+	"runtime/trace"
 
 	"github.com/canonical/x-go/strutil"
 
@@ -29,6 +30,8 @@ type healthInfo struct {
 }
 
 func v1Health(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1Health")
+	defer traceTask.End()
 	query := r.URL.Query()
 	level := plan.CheckLevel(query.Get("level"))
 	switch level {

@@ -18,7 +18,9 @@
 package restart
 
 import (
+	"context"
 	"errors"
+	"runtime/trace"
 	"sync/atomic"
 
 	"github.com/canonical/pebble/internals/overlord/state"
@@ -110,7 +112,9 @@ func ClearReboot(st *state.State) {
 
 // Ensure implements StateManager.Ensure. Required by StateEngine, we
 // actually do nothing here.
-func (rm *RestartManager) Ensure() error {
+func (rm *RestartManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "RestartManager.Ensure")
+	defer region.End()
 	return nil
 }
 

@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strings"
 
 	"github.com/canonical/go-flags"
@@ -52,6 +54,8 @@ func init() {
 }
 
 func (cmd *cmdSignal) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdSignal.Execute")
+	defer traceTask.End()
 	if strings.ToUpper(cmd.Positional.Signal) != cmd.Positional.Signal {
 		return fmt.Errorf("signal name must be uppercase, for example HUP")
 	}
@@ -62,7 +66,7 @@ func (cmd *cmdSignal) Execute(args []string) error {
 		Signal:   cmd.Positional.Signal,
 		Services: cmd.Positional.Services,
 	}
-	err := cmd.client.SendSignal(&opts)
+	err := cmd.client.SendSignal(ctx, &opts)
 	if err != nil {
 		return err
 	}

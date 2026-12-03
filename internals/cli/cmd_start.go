@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"github.com/canonical/go-flags"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/client"
 )
@@ -48,6 +50,8 @@ func init() {
 }
 
 func (cmd cmdStart) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdStart.Execute")
+	defer traceTask.End()
 	if len(args) > 1 {
 		return ErrExtraArgs
 	}
@@ -55,12 +59,12 @@ func (cmd cmdStart) Execute(args []string) error {
 	servopts := client.ServiceOptions{
 		Names: cmd.Positional.Services,
 	}
-	changeID, err := cmd.client.Start(&servopts)
+	changeID, err := cmd.client.Start(ctx, &servopts)
 	if err != nil {
 		return err
 	}
 
-	if _, err := cmd.wait(cmd.client, changeID); err != nil {
+	if _, err := cmd.wait(ctx, cmd.client, changeID); err != nil {
 		if err == noWait {
 			return nil
 		}

@@ -15,6 +15,7 @@
 package identities
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -22,6 +23,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"runtime/trace"
 	"sort"
 	"strings"
 
@@ -65,7 +67,9 @@ func NewManager(st *state.State) (*Manager, error) {
 	return m, nil
 }
 
-func (m *Manager) Ensure() error {
+func (m *Manager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Manager.Ensure")
+	defer region.End()
 	return nil
 }
 

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -32,33 +33,38 @@ import (
 )
 
 func (s *apiSuite) TestNoticesFilterUserID(c *C) {
+	ctx := context.Background()
 	// A bit hacky... filter by user ID which doesn't have any notices to just
 	// get public notices (those with nil user ID)
-	s.testNoticesFilter(c, func(after time.Time) url.Values {
+	s.testNoticesFilter(ctx, c, func(after time.Time) url.Values {
 		return url.Values{"user-id": {"1000"}}
 	})
 }
 
 func (s *apiSuite) TestNoticesFilterType(c *C) {
-	s.testNoticesFilter(c, func(after time.Time) url.Values {
+	ctx := context.Background()
+	s.testNoticesFilter(ctx, c, func(after time.Time) url.Values {
 		return url.Values{"types": {"custom"}}
 	})
 }
 
 func (s *apiSuite) TestNoticesFilterKey(c *C) {
-	s.testNoticesFilter(c, func(after time.Time) url.Values {
+	ctx := context.Background()
+	s.testNoticesFilter(ctx, c, func(after time.Time) url.Values {
 		return url.Values{"keys": {"a.b/2"}}
 	})
 }
 
 func (s *apiSuite) TestNoticesFilterAfter(c *C) {
-	s.testNoticesFilter(c, func(after time.Time) url.Values {
+	ctx := context.Background()
+	s.testNoticesFilter(ctx, c, func(after time.Time) url.Values {
 		return url.Values{"after": {after.UTC().Format(time.RFC3339Nano)}}
 	})
 }
 
 func (s *apiSuite) TestNoticesFilterAll(c *C) {
-	s.testNoticesFilter(c, func(after time.Time) url.Values {
+	ctx := context.Background()
+	s.testNoticesFilter(ctx, c, func(after time.Time) url.Values {
 		return url.Values{
 			"user-id": {"1000"},
 			"types":   {"custom"},
@@ -68,8 +74,10 @@ func (s *apiSuite) TestNoticesFilterAll(c *C) {
 	})
 }
 
-func (s *apiSuite) testNoticesFilter(c *C, makeQuery func(after time.Time) url.Values) {
-	s.daemon(c)
+func (s *apiSuite) testNoticesFilter(ctx context.Context, c *C, makeQuery func(after time.Time) url.Values) {
+	region := trace.StartRegion(ctx, "apiSuite.testNoticesFilter")
+	defer region.End()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -122,7 +130,8 @@ func (s *apiSuite) testNoticesFilter(c *C, makeQuery func(after time.Time) url.V
 }
 
 func (s *apiSuite) TestNoticesFilterMultipleTypes(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -151,7 +160,8 @@ func (s *apiSuite) TestNoticesFilterMultipleTypes(c *C) {
 }
 
 func (s *apiSuite) TestNoticesFilterMultipleKeys(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -180,7 +190,8 @@ func (s *apiSuite) TestNoticesFilterMultipleKeys(c *C) {
 }
 
 func (s *apiSuite) TestNoticesFilterInvalidTypes(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.Overlord().State()
 	st.Lock()
@@ -220,7 +231,8 @@ func (s *apiSuite) TestNoticesFilterInvalidTypes(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUserIDAdminDefault(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -258,7 +270,8 @@ func (s *apiSuite) TestNoticesUserIDAdminDefault(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUserIDAdminFilter(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -299,7 +312,8 @@ func (s *apiSuite) TestNoticesUserIDAdminFilter(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUserIDNonAdminDefault(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -337,7 +351,8 @@ func (s *apiSuite) TestNoticesUserIDNonAdminDefault(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUserIDNonAdminFilter(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -361,7 +376,8 @@ func (s *apiSuite) TestNoticesUserIDNonAdminFilter(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUsersAdminFilter(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -406,7 +422,8 @@ func (s *apiSuite) TestNoticesUsersAdminFilter(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUsersNonAdminFilter(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.Overlord().State()
 	st.Lock()
@@ -430,7 +447,8 @@ func (s *apiSuite) TestNoticesUsersNonAdminFilter(c *C) {
 }
 
 func (s *apiSuite) TestNoticesUnknownRequestUID(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -452,7 +470,8 @@ func (s *apiSuite) TestNoticesUnknownRequestUID(c *C) {
 }
 
 func (s *apiSuite) TestNoticesWait(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	go func() {
@@ -480,7 +499,8 @@ func (s *apiSuite) TestNoticesWait(c *C) {
 }
 
 func (s *apiSuite) TestNoticesTimeout(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	req, err := http.NewRequest("GET", "/v1/notices?timeout=1ms", nil)
 	c.Assert(err, IsNil)
@@ -496,7 +516,8 @@ func (s *apiSuite) TestNoticesTimeout(c *C) {
 }
 
 func (s *apiSuite) TestNoticesRequestCancelled(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -524,39 +545,49 @@ func (s *apiSuite) TestNoticesRequestCancelled(c *C) {
 }
 
 func (s *apiSuite) TestNoticesInvalidUserID(c *C) {
-	s.testNoticesBadRequest(c, "user-id=foo", `invalid "user-id" filter:.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "user-id=foo", `invalid "user-id" filter:.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidUserIDMultiple(c *C) {
-	s.testNoticesBadRequest(c, "user-id=1000&user-id=1234", `invalid "user-id" filter:.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "user-id=1000&user-id=1234", `invalid "user-id" filter:.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidUserIDHigh(c *C) {
-	s.testNoticesBadRequest(c, "user-id=4294967296", `invalid "user-id" filter:.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "user-id=4294967296", `invalid "user-id" filter:.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidUserIDLow(c *C) {
-	s.testNoticesBadRequest(c, "user-id=-1", `invalid "user-id" filter:.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "user-id=-1", `invalid "user-id" filter:.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidUsers(c *C) {
-	s.testNoticesBadRequest(c, "users=foo", `invalid "users" filter:.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "users=foo", `invalid "users" filter:.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidUserIDWithUsers(c *C) {
-	s.testNoticesBadRequest(c, "user-id=1234&users=all", `cannot use both "users" and "user-id" parameters`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "user-id=1234&users=all", `cannot use both "users" and "user-id" parameters`)
 }
 
 func (s *apiSuite) TestNoticesInvalidAfter(c *C) {
-	s.testNoticesBadRequest(c, "after=foo", `invalid "after" timestamp.*`)
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "after=foo", `invalid "after" timestamp.*`)
 }
 
 func (s *apiSuite) TestNoticesInvalidTimeout(c *C) {
-	s.testNoticesBadRequest(c, "timeout=foo", "invalid timeout.*")
+	ctx := context.Background()
+	s.testNoticesBadRequest(ctx, c, "timeout=foo", "invalid timeout.*")
 }
 
-func (s *apiSuite) testNoticesBadRequest(c *C, query, errorMatch string) {
-	s.daemon(c)
+func (s *apiSuite) testNoticesBadRequest(ctx context.Context, c *C, query, errorMatch string) {
+	region := trace.StartRegion(ctx, "apiSuite.testNoticesBadRequest")
+	defer region.End()
+	s.daemon(ctx, c)
 
 	req, err := http.NewRequest("GET", "/v1/notices?"+query, nil)
 	c.Assert(err, IsNil)
@@ -572,7 +603,8 @@ func (s *apiSuite) testNoticesBadRequest(c *C, query, errorMatch string) {
 }
 
 func (s *apiSuite) TestAddNotice(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	start := time.Now()
 	body := []byte(`{
@@ -629,7 +661,8 @@ func (s *apiSuite) TestAddNotice(c *C) {
 }
 
 func (s *apiSuite) TestAddNoticeMinimal(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := []byte(`{
 		"action": "add",
@@ -671,7 +704,8 @@ func (s *apiSuite) TestAddNoticeMinimal(c *C) {
 }
 
 func (s *apiSuite) TestAddNoticeInvalidRequestUid(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	body := []byte(`{
 		"action": "add",
@@ -691,29 +725,34 @@ func (s *apiSuite) TestAddNoticeInvalidRequestUid(c *C) {
 }
 
 func (s *apiSuite) TestAddNoticeInvalidAction(c *C) {
-	s.testAddNoticeBadRequest(c, `{"action": "bad"}`, "invalid action.*")
+	ctx := context.Background()
+	s.testAddNoticeBadRequest(ctx, c, `{"action": "bad"}`, "invalid action.*")
 }
 
 func (s *apiSuite) TestAddNoticeInvalidType(c *C) {
-	s.testAddNoticeBadRequest(c, `{"action": "add", "type": "foo"}`, "invalid type.*")
+	ctx := context.Background()
+	s.testAddNoticeBadRequest(ctx, c, `{"action": "add", "type": "foo"}`, "invalid type.*")
 }
 
 func (s *apiSuite) TestAddNoticeInvalidKey(c *C) {
-	s.testAddNoticeBadRequest(c, `{"action": "add", "type": "custom", "key": "bad"}`,
+	ctx := context.Background()
+	s.testAddNoticeBadRequest(ctx, c, `{"action": "add", "type": "custom", "key": "bad"}`,
 		"invalid key.*")
 }
 
 func (s *apiSuite) TestAddNoticeKeyTooLong(c *C) {
+	ctx := context.Background()
 	request, err := json.Marshal(map[string]any{
 		"action": "add",
 		"type":   "custom",
 		"key":    "a.b/" + strings.Repeat("x", 257-4),
 	})
 	c.Assert(err, IsNil)
-	s.testAddNoticeBadRequest(c, string(request), "key must be 256 bytes or less")
+	s.testAddNoticeBadRequest(ctx, c, string(request), "key must be 256 bytes or less")
 }
 
 func (s *apiSuite) TestAddNoticeDataTooLarge(c *C) {
+	ctx := context.Background()
 	request, err := json.Marshal(map[string]any{
 		"action": "add",
 		"type":   "custom",
@@ -724,16 +763,19 @@ func (s *apiSuite) TestAddNoticeDataTooLarge(c *C) {
 		},
 	})
 	c.Assert(err, IsNil)
-	s.testAddNoticeBadRequest(c, string(request), "total size of data must be 4096 bytes or less")
+	s.testAddNoticeBadRequest(ctx, c, string(request), "total size of data must be 4096 bytes or less")
 }
 
 func (s *apiSuite) TestAddNoticeInvalidRepeatAfter(c *C) {
-	s.testAddNoticeBadRequest(c, `{"action": "add", "type": "custom", "key": "a.b/1", "repeat-after": "bad"}`,
+	ctx := context.Background()
+	s.testAddNoticeBadRequest(ctx, c, `{"action": "add", "type": "custom", "key": "a.b/1", "repeat-after": "bad"}`,
 		"invalid repeat-after.*")
 }
 
-func (s *apiSuite) testAddNoticeBadRequest(c *C, body, errorMatch string) {
-	s.daemon(c)
+func (s *apiSuite) testAddNoticeBadRequest(ctx context.Context, c *C, body, errorMatch string) {
+	region := trace.StartRegion(ctx, "apiSuite.testAddNoticeBadRequest")
+	defer region.End()
+	s.daemon(ctx, c)
 
 	req, err := http.NewRequest("POST", "/v1/notices", strings.NewReader(body))
 	c.Assert(err, IsNil)
@@ -749,7 +791,8 @@ func (s *apiSuite) testAddNoticeBadRequest(c *C, body, errorMatch string) {
 }
 
 func (s *apiSuite) TestNotice(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -796,7 +839,8 @@ func (s *apiSuite) TestNotice(c *C) {
 }
 
 func (s *apiSuite) TestNoticeNotFound(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	req, err := http.NewRequest("GET", "/v1/notices/1234", nil)
 	c.Assert(err, IsNil)
@@ -812,7 +856,8 @@ func (s *apiSuite) TestNoticeNotFound(c *C) {
 }
 
 func (s *apiSuite) TestNoticeUnknownRequestUID(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	req, err := http.NewRequest("GET", "/v1/notices/1234", nil)
 	c.Assert(err, IsNil)
@@ -828,7 +873,8 @@ func (s *apiSuite) TestNoticeUnknownRequestUID(c *C) {
 }
 
 func (s *apiSuite) TestNoticeAdminAllowed(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()
@@ -855,7 +901,8 @@ func (s *apiSuite) TestNoticeAdminAllowed(c *C) {
 }
 
 func (s *apiSuite) TestNoticeNonAdminNotAllowed(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 
 	st := s.d.overlord.State()
 	st.Lock()

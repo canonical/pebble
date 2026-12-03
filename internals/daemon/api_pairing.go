@@ -17,9 +17,12 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"runtime/trace"
 )
 
 func v1PostPairing(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostPairing")
+	defer traceTask.End()
 	var payload struct {
 		Action string `json:"action"`
 	}

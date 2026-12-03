@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"runtime/trace"
 )
 
 var (
@@ -26,12 +27,16 @@ var (
 	GetIdentityFingerprint = getIdentityFingerprint
 )
 
-func (client *Client) SetDoer(d doer) {
-	client.Requester().(*defaultRequester).doer = d
+func (client *Client) SetDoer(ctx context.Context, d doer) {
+	region := trace.StartRegion(ctx, "Client.SetDoer")
+	defer region.End()
+	client.Requester(ctx).(*defaultRequester).doer = d
 }
 
-func (client *Client) FakeAsyncRequest() (changeId string, err error) {
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+func (client *Client) FakeAsyncRequest(ctx context.Context) (changeId string, err error) {
+	region := trace.StartRegion(ctx, "Client.FakeAsyncRequest")
+	defer region.End()
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   AsyncRequest,
 		Method: "GET",
 		Path:   "/v1/async-test",
@@ -60,10 +65,12 @@ type ClientWebsocket = clientWebsocket
 
 // SysInfoWithServerID is a modified version of SysInfo for testing if
 // we get a valid server ID certificate returned while using HTTPS.
-func (client *Client) SysInfoWithServerID() (*x509.Certificate, *SysInfo, error) {
+func (client *Client) SysInfoWithServerID(ctx context.Context) (*x509.Certificate, *SysInfo, error) {
+	region := trace.StartRegion(ctx, "Client.SysInfoWithServerID")
+	defer region.End()
 	var sysInfo SysInfo
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/system-info",

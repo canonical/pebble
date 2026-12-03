@@ -15,6 +15,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -22,7 +23,8 @@ import (
 )
 
 func main() {
-	if err := cli.Run(nil); err != nil {
+	ctx := context.Background()
+	if err := cli.Run(ctx, nil); err != nil {
 		fmt.Fprintf(cli.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}

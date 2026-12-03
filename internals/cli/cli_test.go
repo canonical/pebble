@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -141,6 +142,7 @@ type PebbleSuite struct {
 var _ = Suite(&PebbleSuite{})
 
 func (s *PebbleSuite) TestErrorResult(c *C) {
+	ctx := context.Background()
 	s.RedirectClientToTestServer(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, `{"type": "error", "result": {"message": "cannot do something"}}`)
 	})
@@ -148,7 +150,7 @@ func (s *PebbleSuite) TestErrorResult(c *C) {
 	restore := fakeArgs("pebble", "notices")
 	defer restore()
 
-	err := cli.RunMain()
+	err := cli.RunMain(ctx)
 	c.Assert(err, ErrorMatches, `cannot do something`)
 }
 

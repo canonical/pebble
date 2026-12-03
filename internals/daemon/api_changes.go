@@ -17,6 +17,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"runtime/trace"
 	"slices"
 	"time"
 
@@ -117,6 +118,8 @@ func change2changeInfo(chg *state.Change) *changeInfo {
 }
 
 func v1GetChanges(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetChanges")
+	defer traceTask.End()
 	query := r.URL.Query()
 	qselect := query.Get("select")
 	if qselect == "" {
@@ -166,6 +169,8 @@ func v1GetChanges(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1GetChange(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetChange")
+	defer traceTask.End()
 	changeID := r.PathValue("id")
 	st := c.d.overlord.State()
 	st.Lock()
@@ -179,6 +184,8 @@ func v1GetChange(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1GetChangeWait(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetChangeWait")
+	defer traceTask.End()
 	changeID := r.PathValue("id")
 	st := c.d.overlord.State()
 	st.Lock()
@@ -219,6 +226,8 @@ func v1GetChangeWait(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1PostChange(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostChange")
+	defer traceTask.End()
 	chID := r.PathValue("id")
 	state := c.d.overlord.State()
 	state.Lock()

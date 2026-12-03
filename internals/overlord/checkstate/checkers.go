@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"syscall"
@@ -50,6 +51,8 @@ type httpChecker struct {
 }
 
 func (c *httpChecker) check(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "httpChecker.check")
+	defer region.End()
 	logger.Debugf("Check %q (http): requesting %q", c.name, c.url)
 	client := &http.Client{}
 	request, err := http.NewRequestWithContext(ctx, "GET", c.url, nil)
@@ -96,6 +99,8 @@ type tcpChecker struct {
 }
 
 func (c *tcpChecker) check(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "tcpChecker.check")
+	defer region.End()
 	logger.Debugf("Check %q (tcp): opening port %d", c.name, c.port)
 
 	host := c.host
@@ -128,6 +133,8 @@ type execChecker struct {
 }
 
 func (c *execChecker) check(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "execChecker.check")
+	defer region.End()
 	args, err := shlex.Split(c.command)
 	if err != nil {
 		return fmt.Errorf("cannot parse command: %v", err)

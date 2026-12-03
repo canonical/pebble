@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 	"strconv"
 
 	"github.com/canonical/go-flags"
@@ -63,6 +65,8 @@ func init() {
 }
 
 func (cmd *cmdMkdir) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdMkdir.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -84,5 +88,5 @@ func (cmd *cmdMkdir) Execute(args []string) error {
 		opts.Permissions = os.FileMode(p)
 	}
 
-	return cmd.client.MakeDir(&opts)
+	return cmd.client.MakeDir(ctx, &opts)
 }

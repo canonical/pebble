@@ -1,6 +1,7 @@
 package servstate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"runtime/trace"
 	"strconv"
 	"sync/atomic"
 	"syscall"
@@ -112,7 +114,9 @@ type serviceData struct {
 	startCount   atomic.Int64
 }
 
-func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
+func (m *ServiceManager) doStart(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+	region := trace.StartRegion(ctx, "ServiceManager.doStart")
+	defer region.End()
 	// Don't restart services that were left in DoingStatus when the daemon terminated.
 	m.state.Lock()
 	var started bool
@@ -157,7 +161,7 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 	m.state.Unlock()
 
 	// Start the service and transition to stateStarting.
-	err = service.start()
+	err = service.start(ctx)
 	if err != nil {
 		return err
 	}
@@ -248,7 +252,9 @@ func addTaskLog(task *state.Task, message string) {
 	task.Logf("%s", message)
 }
 
-func (m *ServiceManager) doStop(task *state.Task, tomb *tomb.Tomb) error {
+func (m *ServiceManager) doStop(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+	region := trace.StartRegion(ctx, "ServiceManager.doStop")
+	defer region.End()
 	m.state.Lock()
 	request, err := TaskServiceRequest(task)
 	m.state.Unlock()
@@ -335,13 +341,15 @@ func (s *serviceData) transitionRestarting(state serviceState, restarting bool) 
 }
 
 // start is called to transition from the initial state and start the service.
-func (s *serviceData) start() error {
+func (s *serviceData) start(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "serviceData.start")
+	defer region.End()
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
 
 	switch s.state {
 	case stateInitial:
-		err := s.startInternal()
+		err := s.startInternal(ctx)
 		if err != nil {
 			s.transition(stateStopped)
 			return err
@@ -364,7 +372,9 @@ func logError(err error) {
 // startInternal is an internal helper used to actually start (or restart) the
 // command. It assumes the caller has ensures the service is in a valid state,
 // and it sets s.cmd and other relevant fields.
-func (s *serviceData) startInternal() error {
+func (s *serviceData) startInternal(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "serviceData.startInternal")
+	defer region.End()
 	base, extra, err := s.config.ParseCommand()
 	if err != nil {
 		return err
@@ -493,7 +503,7 @@ func (s *serviceData) startInternal() error {
 			logger.Debugf("Service %q exited with code %d.", serviceName, exitCode)
 		}
 		close(done)
-		err := s.exited(exitCode)
+		err := s.exited(ctx, exitCode)
 		if err != nil {
 			logger.Noticef("Cannot transition state after service exit: %v", err)
 		}
@@ -513,7 +523,7 @@ func (s *serviceData) startInternal() error {
 	}
 
 	// Pass buffer reference to logMgr to start log forwarding
-	s.manager.logMgr.ServiceStarted(s.config, s.logs)
+	s.manager.logMgr.ServiceStarted(ctx, s.config, s.logs)
 	s.startCount.Add(1)
 	return nil
 }
@@ -537,7 +547,9 @@ func (s *serviceData) okayWaitElapsed() error {
 }
 
 // exited is called when the service's process exits.
-func (s *serviceData) exited(exitCode int) error {
+func (s *serviceData) exited(ctx context.Context, exitCode int) error {
+	region := trace.StartRegion(ctx, "serviceData.exited")
+	defer region.End()
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
 
@@ -588,7 +600,7 @@ func (s *serviceData) exited(exitCode int) error {
 			s.transition(stateExited)
 
 		case plan.ActionRestart:
-			s.doBackoff(action, onType)
+			s.doBackoff(ctx, action, onType)
 
 		default:
 			return fmt.Errorf("internal error: unexpected action %q", action)
@@ -597,7 +609,7 @@ func (s *serviceData) exited(exitCode int) error {
 	case stateTerminating, stateKilling:
 		if s.restarting {
 			logger.Noticef("Service %q exited after check failure, restarting", s.config.Name)
-			s.doBackoff(plan.ActionRestart, "on-check-failure")
+			s.doBackoff(ctx, plan.ActionRestart, "on-check-failure")
 		} else {
 			logger.Noticef("Service %q stopped", s.config.Name)
 			s.stopped <- nil
@@ -629,14 +641,16 @@ func addLastLogs(task *state.Task, logBuffer *servicelog.RingBuffer, serviceName
 	}
 }
 
-func (s *serviceData) doBackoff(action plan.ServiceAction, onType string) {
+func (s *serviceData) doBackoff(ctx context.Context, action plan.ServiceAction, onType string) {
+	region := trace.StartRegion(ctx, "serviceData.doBackoff")
+	defer region.End()
 	s.backoffNum++
 	s.backoffTime = calculateNextBackoff(s.config, s.backoffTime)
 	logger.Noticef("Service %q %s action is %q, waiting ~%s before restart (backoff %d)",
 		s.config.Name, onType, action, s.backoffTime, s.backoffNum)
 	s.transition(stateBackoff)
 	duration := s.backoffTime + s.manager.getJitter(s.backoffTime)
-	time.AfterFunc(duration, func() { logError(s.backoffTimeElapsed()) })
+	time.AfterFunc(duration, func() { logError(s.backoffTimeElapsed(ctx)) })
 }
 
 func calculateNextBackoff(config *plan.Service, current time.Duration) time.Duration {
@@ -748,13 +762,15 @@ func (s *serviceData) stop() error {
 
 // backoffTimeElapsed is called when the current backoff's timer has elapsed,
 // to restart the service.
-func (s *serviceData) backoffTimeElapsed() error {
+func (s *serviceData) backoffTimeElapsed(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "serviceData.backoffTimeElapsed")
+	defer region.End()
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
 
 	switch s.state {
 	case stateBackoff:
-		err := s.startInternal()
+		err := s.startInternal(ctx)
 		if err != nil {
 			return err
 		}
@@ -838,7 +854,9 @@ func (s *serviceData) backoffResetElapsed() error {
 }
 
 // checkFailed handles a health check failure (from the check manager).
-func (s *serviceData) checkFailed(action plan.ServiceAction) {
+func (s *serviceData) checkFailed(ctx context.Context, action plan.ServiceAction) {
+	region := trace.StartRegion(ctx, "serviceData.checkFailed")
+	defer region.End()
 	switch s.state {
 	case stateRunning, stateBackoff, stateExited:
 		onType := "on-check-failure"
@@ -870,7 +888,7 @@ func (s *serviceData) checkFailed(action plan.ServiceAction) {
 					s.config.Name, onType, action)
 				return
 			case stateExited:
-				s.doBackoff(action, onType)
+				s.doBackoff(ctx, action, onType)
 			}
 
 		default:

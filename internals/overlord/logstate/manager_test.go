@@ -39,6 +39,7 @@ func (*managerSuite) SetUpSuite(c *C) {
 }
 
 func (*managerSuite) TestPlanChange(c *C) {
+	ctx := context.Background()
 	gathererOptions := logGathererOptions{
 		newClient: func(target *plan.LogTarget) (logClient, error) {
 			return &testClient{}, nil
@@ -47,7 +48,7 @@ func (*managerSuite) TestPlanChange(c *C) {
 	m := NewLogManager()
 	defer m.Stop()
 	m.newGatherer = func(t *plan.LogTarget) (*logGatherer, error) {
-		return newLogGathererInternal(t, &gathererOptions)
+		return newLogGathererInternal(ctx, t, &gathererOptions)
 	}
 
 	svc1 := newTestService("svc1")
@@ -66,9 +67,9 @@ func (*managerSuite) TestPlanChange(c *C) {
 			"tgt3": {Name: "tgt3", Services: []string{"all"}},
 		},
 	})
-	m.ServiceStarted(svc1.config, svc1.ringBuffer)
-	m.ServiceStarted(svc2.config, svc2.ringBuffer)
-	m.ServiceStarted(svc3.config, svc3.ringBuffer)
+	m.ServiceStarted(ctx, svc1.config, svc1.ringBuffer)
+	m.ServiceStarted(ctx, svc2.config, svc2.ringBuffer)
+	m.ServiceStarted(ctx, svc3.config, svc3.ringBuffer)
 
 	checkGatherers(c, m.gatherers, map[string][]string{
 		"tgt1": {"svc1", "svc2"},
@@ -91,9 +92,9 @@ func (*managerSuite) TestPlanChange(c *C) {
 			"tgt4": {Name: "tgt4", Services: []string{"all", "-svc2"}},
 		},
 	})
-	m.ServiceStarted(svc4.config, svc4.ringBuffer)
+	m.ServiceStarted(ctx, svc4.config, svc4.ringBuffer)
 	// simulate service restart for svc2
-	m.ServiceStarted(svc2.config, svc2.ringBuffer)
+	m.ServiceStarted(ctx, svc2.config, svc2.ringBuffer)
 
 	checkGatherers(c, m.gatherers, map[string][]string{
 		"tgt1": {"svc1"},
@@ -126,6 +127,7 @@ func checkBuffers(c *C, buffers map[string]*servicelog.RingBuffer, expected []st
 }
 
 func (s *managerSuite) TestTimelyShutdown(c *C) {
+	ctx := context.Background()
 	client := &slowFlushingClient{
 		flushTime: 1 * time.Microsecond,
 	}
@@ -141,7 +143,7 @@ func (s *managerSuite) TestTimelyShutdown(c *C) {
 	m := NewLogManager()
 	defer m.Stop()
 	m.newGatherer = func(t *plan.LogTarget) (*logGatherer, error) {
-		return newLogGathererInternal(t, &gathererOptions)
+		return newLogGathererInternal(ctx, t, &gathererOptions)
 	}
 
 	svc1 := newTestService("svc1")
@@ -161,7 +163,7 @@ func (s *managerSuite) TestTimelyShutdown(c *C) {
 		},
 		LogTargets: logTargets,
 	})
-	m.ServiceStarted(svc1.config, svc1.ringBuffer)
+	m.ServiceStarted(ctx, svc1.config, svc1.ringBuffer)
 
 	c.Assert(m.gatherers, HasLen, 10)
 
@@ -216,6 +218,7 @@ func (c *slowFlushingClient) SetFlushTime(timeout time.Duration) {
 }
 
 func (s *managerSuite) TestLabels(c *C) {
+	ctx := context.Background()
 	fakeClient := &labelStore{
 		labels:          map[string]map[string]string{},
 		notifySetLabels: make(chan struct{}, 2),
@@ -224,7 +227,7 @@ func (s *managerSuite) TestLabels(c *C) {
 	m := NewLogManager()
 	defer m.Stop()
 	m.newGatherer = func(t *plan.LogTarget) (*logGatherer, error) {
-		return newLogGathererInternal(t, &logGathererOptions{
+		return newLogGathererInternal(ctx, t, &logGathererOptions{
 			newClient: func(_ *plan.LogTarget) (logClient, error) { return fakeClient, nil },
 		})
 	}
@@ -265,8 +268,8 @@ func (s *managerSuite) TestLabels(c *C) {
 		"tgt1": nil,
 	})
 
-	m.ServiceStarted(svc1.config, svc1.ringBuffer)
-	m.ServiceStarted(svc2.config, svc2.ringBuffer)
+	m.ServiceStarted(ctx, svc1.config, svc1.ringBuffer)
+	m.ServiceStarted(ctx, svc2.config, svc2.ringBuffer)
 
 	fakeClient.waitLabels(c)
 	fakeClient.waitLabels(c)

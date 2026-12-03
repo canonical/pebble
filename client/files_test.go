@@ -16,6 +16,7 @@ package client_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,7 @@ type makeDirsItem struct {
 }
 
 func (cs *clientSuite) TestListFilesNilOptions(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -56,12 +58,13 @@ func (cs *clientSuite) TestListFilesNilOptions(c *C) {
 		"result": []
 	}`
 
-	result, err := cs.cli.ListFiles(nil)
+	result, err := cs.cli.ListFiles(ctx, nil)
 	c.Assert(err, IsNil)
 	c.Assert(result, HasLen, 0)
 	c.Assert(cs.req.URL.Query().Get("path"), Equals, "")
 }
 func (cs *clientSuite) TestListFiles(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -85,7 +88,7 @@ func (cs *clientSuite) TestListFiles(c *C) {
 			"last-modified": "2022-04-21T03:02:51Z"
 		}]
 	}`
-	result, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	result, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path: "/",
 	})
 	c.Assert(err, IsNil)
@@ -117,6 +120,7 @@ func (cs *clientSuite) TestListFiles(c *C) {
 }
 
 func (cs *clientSuite) TestListDirectoryItself(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -133,7 +137,7 @@ func (cs *clientSuite) TestListDirectoryItself(c *C) {
 			"group": "user"
 		}]
 	}`
-	result, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	result, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path:   "/bin",
 		Itself: true,
 	})
@@ -153,6 +157,7 @@ func (cs *clientSuite) TestListDirectoryItself(c *C) {
 }
 
 func (cs *clientSuite) TestListFilesWithPattern(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -170,7 +175,7 @@ func (cs *clientSuite) TestListFilesWithPattern(c *C) {
 		}]
 	}`
 
-	result, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	result, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path:    "/",
 		Pattern: "[a-z][a-z][a-z]",
 	})
@@ -179,8 +184,9 @@ func (cs *clientSuite) TestListFilesWithPattern(c *C) {
 }
 
 func (cs *clientSuite) TestListFilesFails(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "error", "result": {"message": "could not foo"}}`
-	_, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	_, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path:   "/",
 		Itself: true,
 	})
@@ -188,6 +194,7 @@ func (cs *clientSuite) TestListFilesFails(c *C) {
 }
 
 func (cs *clientSuite) TestListFilesFailsWithInvalidDate(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -204,13 +211,14 @@ func (cs *clientSuite) TestListFilesFailsWithInvalidDate(c *C) {
 			"group": "toor"
 		}]
 	}`
-	_, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	_, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path: "/irreg",
 	})
 	c.Assert(err, ErrorMatches, `remote file "irreg" has invalid last modified time: "2022-08-32T12:42:49Z"`)
 }
 
 func (cs *clientSuite) TestListFilesFailsWithInvalidPermissions(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -227,7 +235,7 @@ func (cs *clientSuite) TestListFilesFailsWithInvalidPermissions(c *C) {
 			"group": "toor"
 		}]
 	}`
-	_, err := cs.cli.ListFiles(&client.ListFilesOptions{
+	_, err := cs.cli.ListFiles(ctx, &client.ListFilesOptions{
 		Path: "/irreg",
 	})
 	c.Assert(err, ErrorMatches, `remote file "irreg" has invalid permission bits: "not a number"`)
@@ -263,9 +271,10 @@ func (cs *clientSuite) TestCalculateFileModeFails(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDir(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/foo/bar"}]}`
 
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path:        "/foo/bar",
 		MakeParents: true,
 	})
@@ -288,9 +297,10 @@ func (cs *clientSuite) TestMakeDir(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDirWithPermissions(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/foo/bar"}]}`
 
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path:        "/foo/bar",
 		MakeParents: true,
 		Permissions: os.FileMode(0o644),
@@ -315,9 +325,10 @@ func (cs *clientSuite) TestMakeDirWithPermissions(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDirWithSpecialPermissions(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/foo/bar"}]}`
 
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path:        "/foo/bar",
 		MakeParents: true,
 		Permissions: os.FileMode(0o1077),
@@ -342,8 +353,9 @@ func (cs *clientSuite) TestMakeDirWithSpecialPermissions(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDirFails(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "error", "result": {"message": "could not foo"}}`
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path: "/foobar",
 	})
 	c.Assert(err, ErrorMatches, "could not foo")
@@ -364,6 +376,7 @@ func (cs *clientSuite) TestMakeDirFails(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDirFailsOnDirectory(c *C) {
+	ctx := context.Background()
 	cs.rsp = ` {
 		"type": "sync",
 		"result": [{
@@ -376,7 +389,7 @@ func (cs *clientSuite) TestMakeDirFailsOnDirectory(c *C) {
 		}]
 	}`
 
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path: "/foobar",
 	})
 	clientErr, ok := err.(*client.Error)
@@ -400,6 +413,7 @@ func (cs *clientSuite) TestMakeDirFailsOnDirectory(c *C) {
 }
 
 func (cs *clientSuite) TestMakeDirFailsWithMultipleAPIResults(c *C) {
+	ctx := context.Background()
 	cs.rsp = ` {
 		"type": "sync",
 		"result": [{
@@ -419,7 +433,7 @@ func (cs *clientSuite) TestMakeDirFailsWithMultipleAPIResults(c *C) {
 		}]
 	}`
 
-	err := cs.cli.MakeDir(&client.MakeDirOptions{
+	err := cs.cli.MakeDir(ctx, &client.MakeDirOptions{
 		Path: "/foobar",
 	})
 	c.Assert(err, ErrorMatches, "expected exactly one result from API, got 2")
@@ -450,9 +464,10 @@ type removePathsItem struct {
 }
 
 func (cs *clientSuite) TestRemovePath(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/foo/bar"}]}`
 
-	err := cs.cli.RemovePath(&client.RemovePathOptions{
+	err := cs.cli.RemovePath(ctx, &client.RemovePathOptions{
 		Path: "/foo/bar",
 	})
 	c.Assert(err, IsNil)
@@ -473,9 +488,10 @@ func (cs *clientSuite) TestRemovePath(c *C) {
 }
 
 func (cs *clientSuite) TestRemovePathRecursive(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/foo/bar"}]}`
 
-	err := cs.cli.RemovePath(&client.RemovePathOptions{
+	err := cs.cli.RemovePath(ctx, &client.RemovePathOptions{
 		Path:      "/foo/bar",
 		Recursive: true,
 	})
@@ -498,8 +514,9 @@ func (cs *clientSuite) TestRemovePathRecursive(c *C) {
 }
 
 func (cs *clientSuite) TestRemovePathFails(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "error", "result": {"message": "could not foo"}}`
-	err := cs.cli.RemovePath(&client.RemovePathOptions{
+	err := cs.cli.RemovePath(ctx, &client.RemovePathOptions{
 		Path: "/foobar",
 	})
 	c.Assert(err, ErrorMatches, "could not foo")
@@ -520,6 +537,7 @@ func (cs *clientSuite) TestRemovePathFails(c *C) {
 }
 
 func (cs *clientSuite) TestRemovePathFailsOnPath(c *C) {
+	ctx := context.Background()
 	cs.rsp = ` {
 		"type": "sync",
 		"result": [{
@@ -532,7 +550,7 @@ func (cs *clientSuite) TestRemovePathFailsOnPath(c *C) {
 		}]
 	}`
 
-	err := cs.cli.RemovePath(&client.RemovePathOptions{
+	err := cs.cli.RemovePath(ctx, &client.RemovePathOptions{
 		Path:      "/foo/bar",
 		Recursive: true,
 	})
@@ -558,6 +576,7 @@ func (cs *clientSuite) TestRemovePathFailsOnPath(c *C) {
 }
 
 func (cs *clientSuite) TestRemovePathFailsWithMultipleAPIResults(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"result": [{
@@ -577,7 +596,7 @@ func (cs *clientSuite) TestRemovePathFailsWithMultipleAPIResults(c *C) {
 		}]
 	}`
 
-	err := cs.cli.RemovePath(&client.RemovePathOptions{
+	err := cs.cli.RemovePath(ctx, &client.RemovePathOptions{
 		Path: "/foobar",
 	})
 	c.Assert(err, ErrorMatches, "expected exactly one result from API, got 2")
@@ -613,9 +632,10 @@ type writeFilesItem struct {
 }
 
 func (cs *clientSuite) TestPush(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{"path": "/file.dat"}]}`
 
-	err := cs.cli.Push(&client.PushOptions{
+	err := cs.cli.Push(ctx, &client.PushOptions{
 		Path:   "/file.dat",
 		Source: strings.NewReader("Hello, world!"),
 	})
@@ -665,9 +685,10 @@ func (cs *clientSuite) TestPush(c *C) {
 }
 
 func (cs *clientSuite) TestPushFails(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "error", "result": {"message": "could not foo"}}`
 
-	err := cs.cli.Push(&client.PushOptions{
+	err := cs.cli.Push(ctx, &client.PushOptions{
 		Path:   "/file.dat",
 		Source: strings.NewReader("Hello, world!"),
 	})
@@ -675,6 +696,7 @@ func (cs *clientSuite) TestPushFails(c *C) {
 }
 
 func (cs *clientSuite) TestPushFailsOnFile(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"result": [{
@@ -687,7 +709,7 @@ func (cs *clientSuite) TestPushFailsOnFile(c *C) {
 		}]
 	}`
 
-	err := cs.cli.Push(&client.PushOptions{
+	err := cs.cli.Push(ctx, &client.PushOptions{
 		Path:   "/file.dat",
 		Source: strings.NewReader("Hello, world!"),
 	})
@@ -698,6 +720,7 @@ func (cs *clientSuite) TestPushFailsOnFile(c *C) {
 }
 
 func (cs *clientSuite) TestPushFailsWithMultipleAPIResults(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"result": [{
@@ -717,7 +740,7 @@ func (cs *clientSuite) TestPushFailsWithMultipleAPIResults(c *C) {
 		}]
 	}`
 
-	err := cs.cli.Push(&client.PushOptions{
+	err := cs.cli.Push(ctx, &client.PushOptions{
 		Path:   "/file.dat",
 		Source: strings.NewReader("Hello, world!"),
 	})
@@ -725,6 +748,7 @@ func (cs *clientSuite) TestPushFailsWithMultipleAPIResults(c *C) {
 }
 
 func (cs *clientSuite) TestPull(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -755,7 +779,7 @@ func (cs *clientSuite) TestPull(c *C) {
 
 	// Check response
 	var targetBuf bytes.Buffer
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -764,9 +788,10 @@ func (cs *clientSuite) TestPull(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithNoContentType(c *C) {
+	ctx := context.Background()
 	// Check response
 	var targetBuf bytes.Buffer
-	err := cs.cli.Pull(&client.PullOptions{
+	err := cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -774,13 +799,14 @@ func (cs *clientSuite) TestPullFailsWithNoContentType(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithNonMultipartResponse(c *C) {
+	ctx := context.Background()
 	cs.header = http.Header{}
 	cs.header.Set("Content-Type", "text/plain; charset=utf-8")
 	cs.rsp = "Hello, world!"
 
 	// Check response
 	var targetBuf bytes.Buffer
-	err := cs.cli.Pull(&client.PullOptions{
+	err := cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -788,13 +814,14 @@ func (cs *clientSuite) TestPullFailsWithNonMultipartResponse(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithErrorResponse(c *C) {
+	ctx := context.Background()
 	cs.header = http.Header{}
 	cs.header.Set("Content-Type", "application/json")
 	cs.rsp = `{"type":"error","status-code":401,"status":"Unauthorized","result":{"message":"access denied","kind":"login-required"}}`
 
 	// Check response
 	var targetBuf bytes.Buffer
-	err := cs.cli.Pull(&client.PullOptions{
+	err := cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -802,6 +829,7 @@ func (cs *clientSuite) TestPullFailsWithErrorResponse(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithMultipartErrorResponse(c *C) {
+	ctx := context.Background()
 	// Create multipart response with "response" field containing error
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -823,7 +851,7 @@ func (cs *clientSuite) TestPullFailsWithMultipartErrorResponse(c *C) {
 
 	// Check that Pull returns the error from the response part
 	var targetBuf bytes.Buffer
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -831,13 +859,14 @@ func (cs *clientSuite) TestPullFailsWithMultipartErrorResponse(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithInvalidMultipartResponse(c *C) {
+	ctx := context.Background()
 	cs.header = http.Header{}
 	cs.header.Set("Content-Type", "multipart/form-data")
 	cs.rsp = "Definitely not a multipart payload"
 
 	// Check response
 	var targetBuf bytes.Buffer
-	err := cs.cli.Pull(&client.PullOptions{
+	err := cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -851,6 +880,7 @@ func (dw *errWriter) Write(p []byte) (n int, err error) {
 }
 
 func (cs *clientSuite) TestPullFailsOnWrite(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -881,7 +911,7 @@ func (cs *clientSuite) TestPullFailsOnWrite(c *C) {
 
 	// Check response
 	var dest errWriter
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &dest,
 	})
@@ -889,6 +919,7 @@ func (cs *clientSuite) TestPullFailsOnWrite(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithInvalidJSON(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -919,7 +950,7 @@ func (cs *clientSuite) TestPullFailsWithInvalidJSON(c *C) {
 
 	// Check response
 	var targetBuf bytes.Buffer
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path:   "/foo/bar.dat",
 		Target: &targetBuf,
 	})
@@ -927,6 +958,7 @@ func (cs *clientSuite) TestPullFailsWithInvalidJSON(c *C) {
 }
 
 func (cs *clientSuite) TestPullFailsWithMetadataError(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -956,13 +988,14 @@ func (cs *clientSuite) TestPullFailsWithMetadataError(c *C) {
 	cs.rsp = srcBuf.String()
 
 	// Check response
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path: "/foo/bar.dat",
 	})
 	c.Assert(err, ErrorMatches, "could not foo")
 }
 
 func (cs *clientSuite) TestPullFailsWithNonSyncResponse(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -992,13 +1025,14 @@ func (cs *clientSuite) TestPullFailsWithNonSyncResponse(c *C) {
 	cs.rsp = srcBuf.String()
 
 	// Check response
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path: "/foo/bar.dat",
 	})
 	c.Assert(err, ErrorMatches, `expected sync response, got "sfdeljknesv"`)
 }
 
 func (cs *clientSuite) TestPullFailsWithInvalidResult(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -1028,13 +1062,14 @@ func (cs *clientSuite) TestPullFailsWithInvalidResult(c *C) {
 	cs.rsp = srcBuf.String()
 
 	// Check response
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path: "/foo/bar.dat",
 	})
 	c.Assert(err, ErrorMatches, "cannot unmarshal result: .*")
 }
 
 func (cs *clientSuite) TestPullFailsWithMultipleResults(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -1064,13 +1099,14 @@ func (cs *clientSuite) TestPullFailsWithMultipleResults(c *C) {
 	cs.rsp = srcBuf.String()
 
 	// Check response
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path: "/foo/bar.dat",
 	})
 	c.Assert(err, ErrorMatches, "expected exactly one result from API, got 2")
 }
 
 func (cs *clientSuite) TestPullFailsWithClientError(c *C) {
+	ctx := context.Background()
 	// Craft multipart response
 	var srcBuf bytes.Buffer
 	mw := multipart.NewWriter(&srcBuf)
@@ -1110,7 +1146,7 @@ func (cs *clientSuite) TestPullFailsWithClientError(c *C) {
 	cs.rsp = srcBuf.String()
 
 	// Check response
-	err = cs.cli.Pull(&client.PullOptions{
+	err = cs.cli.Pull(ctx, &client.PullOptions{
 		Path: "/foo/bar.dat",
 	})
 

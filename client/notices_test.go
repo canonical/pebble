@@ -28,6 +28,7 @@ import (
 )
 
 func (cs *clientSuite) TestNotice(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {
 		"id": "123",
 		"user-id": 1000,
@@ -41,7 +42,7 @@ func (cs *clientSuite) TestNotice(c *C) {
 		"repeat-after": "1h",
 		"expire-after": "168h"
 	}}`
-	notice, err := cs.cli.Notice("123")
+	notice, err := cs.cli.Notice(ctx, "123")
 	c.Assert(err, IsNil)
 	c.Assert(cs.req.Method, Equals, "GET")
 	c.Assert(cs.req.URL.Path, Equals, "/v1/notices/123")
@@ -62,11 +63,13 @@ func (cs *clientSuite) TestNotice(c *C) {
 }
 
 func (cs *clientSuite) TestNoticeInvalidID(c *C) {
-	_, err := cs.cli.Notice("<boo>")
+	ctx := context.Background()
+	_, err := cs.cli.Notice(ctx, "<boo>")
 	c.Assert(err, ErrorMatches, "invalid notice ID.*")
 }
 
 func (cs *clientSuite) TestNotices(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": [{
 		"id":   "1",
 		"user-id": 1000,
@@ -89,7 +92,7 @@ func (cs *clientSuite) TestNotices(c *C) {
 		"last-repeated": "2023-09-06T16:43:00Z",
 		"occurrences": 1
 	}]}`
-	notices, err := cs.cli.Notices(&client.NoticesOptions{})
+	notices, err := cs.cli.Notices(ctx, &client.NoticesOptions{})
 	c.Assert(err, IsNil)
 	c.Assert(cs.req.Method, Equals, "GET")
 	c.Assert(cs.req.URL.Path, Equals, "/v1/notices")
@@ -120,9 +123,10 @@ func (cs *clientSuite) TestNotices(c *C) {
 }
 
 func (cs *clientSuite) TestNoticesFilters(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": []}`
 	uid := uint32(1000)
-	notices, err := cs.cli.Notices(&client.NoticesOptions{
+	notices, err := cs.cli.Notices(ctx, &client.NoticesOptions{
 		Users:  client.NoticesUsersAll,
 		UserID: &uid,
 		Types:  []client.NoticeType{client.CustomNotice},
@@ -143,8 +147,9 @@ func (cs *clientSuite) TestNoticesFilters(c *C) {
 }
 
 func (cs *clientSuite) TestNotify(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {"id": "7"}}`
-	noticeID, err := cs.cli.Notify(&client.NotifyOptions{
+	noticeID, err := cs.cli.Notify(ctx, &client.NotifyOptions{
 		Type:        client.CustomNotice,
 		Key:         "foo.com/bar",
 		RepeatAfter: time.Hour,
@@ -170,8 +175,9 @@ func (cs *clientSuite) TestNotify(c *C) {
 }
 
 func (cs *clientSuite) TestNotifyMinimal(c *C) {
+	ctx := context.Background()
 	cs.rsp = `{"type": "sync", "result": {"id": "1"}}`
-	noticeID, err := cs.cli.Notify(&client.NotifyOptions{
+	noticeID, err := cs.cli.Notify(ctx, &client.NotifyOptions{
 		Type: client.CustomNotice,
 		Key:  "a.b/c",
 	})

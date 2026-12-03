@@ -35,6 +35,7 @@ type gathererSuite struct{}
 var _ = Suite(&gathererSuite{})
 
 func (s *gathererSuite) TestGatherer(c *C) {
+	ctx := context.Background()
 	received := make(chan []servicelog.Entry, 1)
 	gathererOptions := logGathererOptions{
 		maxBufferedEntries: 5,
@@ -46,12 +47,12 @@ func (s *gathererSuite) TestGatherer(c *C) {
 		},
 	}
 
-	g, err := newLogGathererInternal(&plan.LogTarget{Name: "tgt1"}, &gathererOptions)
+	g, err := newLogGathererInternal(ctx, &plan.LogTarget{Name: "tgt1"}, &gathererOptions)
 	c.Assert(err, IsNil)
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
-	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
+	g.ServiceStarted(ctx, testSvc.config, testSvc.ringBuffer)
 
 	testSvc.writeLog("log line #1")
 	testSvc.writeLog("log line #2")
@@ -73,16 +74,15 @@ func (s *gathererSuite) TestGatherer(c *C) {
 }
 
 func (s *gathererSuite) TestPlanChangedPreservesPuller(c *C) {
+	ctx := context.Background()
 	received := make(chan []servicelog.Entry, 1)
-	g, err := newLogGathererInternal(
-		&plan.LogTarget{Name: "tgt1", Services: []string{"all"}},
+	g, err := newLogGathererInternal(ctx, &plan.LogTarget{Name: "tgt1", Services: []string{"all"}},
 		&logGathererOptions{
 			bufferTimeout: 1 * time.Millisecond,
 			newClient: func(target *plan.LogTarget) (logClient, error) {
 				return &testClient{bufferSize: 5, sendCh: received}, nil
 			},
-		},
-	)
+		})
 	c.Assert(err, IsNil)
 	defer g.Stop()
 
@@ -94,12 +94,12 @@ func (s *gathererSuite) TestPlanChangedPreservesPuller(c *C) {
 		},
 	}
 	buffers := map[string]*servicelog.RingBuffer{"svc1": testSvc.ringBuffer}
-	g.PlanChanged(pl, buffers)
+	g.PlanChanged(ctx, pl, buffers)
 	puller := g.pullers.pullers["svc1"]
 	c.Assert(puller, NotNil)
 
 	testSvc.writeLog("log line #1")
-	g.PlanChanged(pl, buffers)
+	g.PlanChanged(ctx, pl, buffers)
 	c.Assert(g.pullers.pullers["svc1"], Equals, puller)
 	testSvc.writeLog("log line #2")
 
@@ -112,6 +112,7 @@ func (s *gathererSuite) TestPlanChangedPreservesPuller(c *C) {
 }
 
 func (s *gathererSuite) TestGathererTimeout(c *C) {
+	ctx := context.Background()
 	received := make(chan []servicelog.Entry, 1)
 	gathererOptions := logGathererOptions{
 		bufferTimeout: 1 * time.Millisecond,
@@ -123,12 +124,12 @@ func (s *gathererSuite) TestGathererTimeout(c *C) {
 		},
 	}
 
-	g, err := newLogGathererInternal(&plan.LogTarget{Name: "tgt1"}, &gathererOptions)
+	g, err := newLogGathererInternal(ctx, &plan.LogTarget{Name: "tgt1"}, &gathererOptions)
 	c.Assert(err, IsNil)
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
-	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
+	g.ServiceStarted(ctx, testSvc.config, testSvc.ringBuffer)
 
 	testSvc.writeLog("log line #1")
 	select {
@@ -140,6 +141,7 @@ func (s *gathererSuite) TestGathererTimeout(c *C) {
 }
 
 func (s *gathererSuite) TestGathererShutdown(c *C) {
+	ctx := context.Background()
 	received := make(chan []servicelog.Entry, 1)
 	gathererOptions := logGathererOptions{
 		bufferTimeout: 1 * time.Microsecond,
@@ -151,12 +153,12 @@ func (s *gathererSuite) TestGathererShutdown(c *C) {
 		},
 	}
 
-	g, err := newLogGathererInternal(&plan.LogTarget{Name: "tgt1"}, &gathererOptions)
+	g, err := newLogGathererInternal(ctx, &plan.LogTarget{Name: "tgt1"}, &gathererOptions)
 	c.Assert(err, IsNil)
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
-	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
+	g.ServiceStarted(ctx, testSvc.config, testSvc.ringBuffer)
 
 	testSvc.writeLog("log line #1")
 	err = testSvc.stop()
@@ -185,6 +187,7 @@ logs in client buffer: %v`, len(g.client.(*testClient).buffered))
 }
 
 func (s *gathererSuite) TestRetryLoki(c *C) {
+	ctx := context.Background()
 	var handler func(http.ResponseWriter, *http.Request)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler(w, r)
@@ -197,8 +200,7 @@ func (s *gathererSuite) TestRetryLoki(c *C) {
 		Services: []string{"all"},
 	}
 
-	g, err := newLogGathererInternal(
-		logTarget,
+	g, err := newLogGathererInternal(ctx, logTarget,
 		&logGathererOptions{
 			bufferTimeout:      1 * time.Millisecond,
 			maxBufferedEntries: 5,
@@ -209,13 +211,12 @@ func (s *gathererSuite) TestRetryLoki(c *C) {
 					MaxRequestEntries: 5,
 				}), nil
 			},
-		},
-	)
+		})
 	c.Assert(err, IsNil)
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
-	g.PlanChanged(&plan.Plan{
+	g.PlanChanged(ctx, &plan.Plan{
 		Services: map[string]*plan.Service{
 			"svc1": testSvc.config,
 		},
@@ -223,7 +224,7 @@ func (s *gathererSuite) TestRetryLoki(c *C) {
 			"tgt1": logTarget,
 		},
 	}, nil)
-	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
+	g.ServiceStarted(ctx, testSvc.config, testSvc.ringBuffer)
 
 	reqReceived := make(chan struct{})
 	// First attempt: server should return a retryable error
@@ -277,6 +278,7 @@ func (s *gathererSuite) TestRetryLoki(c *C) {
 
 // Test to catch race conditions in gatherer
 func (s *gathererSuite) TestConcurrency(c *C) {
+	ctx := context.Background()
 	target := &plan.LogTarget{
 		Name:     "tgt1",
 		Type:     plan.LokiTarget,
@@ -284,7 +286,7 @@ func (s *gathererSuite) TestConcurrency(c *C) {
 		Labels:   map[string]string{"foo": "bar-$SECRET-$SECRET2", "baz": "foo"},
 	}
 
-	g, err := newLogGathererInternal(target, &logGathererOptions{
+	g, err := newLogGathererInternal(ctx, target, &logGathererOptions{
 		maxBufferedEntries: 2,
 	})
 	c.Assert(err, IsNil)
@@ -320,7 +322,7 @@ func (s *gathererSuite) TestConcurrency(c *C) {
 	doConcurrently(
 		// Change plan
 		func() {
-			g.PlanChanged(&plan.Plan{
+			g.PlanChanged(ctx, &plan.Plan{
 				Services: map[string]*plan.Service{
 					svc1.name: svc1.config,
 				},
@@ -330,7 +332,7 @@ func (s *gathererSuite) TestConcurrency(c *C) {
 			}, buffers)
 		},
 		// Start new service
-		func() { g.ServiceStarted(svc1.config, svc1.ringBuffer) },
+		func() { g.ServiceStarted(ctx, svc1.config, svc1.ringBuffer) },
 		// Write some logs
 		func() {
 			svc1.writeLog("hello")
@@ -345,13 +347,13 @@ func (s *gathererSuite) TestConcurrency(c *C) {
 			svc1.writeLog("goodbye again")
 		},
 		// Simulate a service restart
-		func() { g.ServiceStarted(svc1.config, svc1.ringBuffer) },
+		func() { g.ServiceStarted(ctx, svc1.config, svc1.ringBuffer) },
 	)
 
 	doConcurrently(
 		// Change plan
 		func() {
-			g.PlanChanged(&plan.Plan{
+			g.PlanChanged(ctx, &plan.Plan{
 				Services: map[string]*plan.Service{
 					svc2.name: svc2.config,
 				},
@@ -361,7 +363,7 @@ func (s *gathererSuite) TestConcurrency(c *C) {
 			}, buffers)
 		},
 		// Start new service
-		func() { g.ServiceStarted(svc2.config, svc2.ringBuffer) },
+		func() { g.ServiceStarted(ctx, svc2.config, svc2.ringBuffer) },
 		// Write some logs
 		func() {
 			svc2.writeLog("hello")

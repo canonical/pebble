@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/user"
 	pathpkg "path"
+	"runtime/trace"
 	"strconv"
 	"syscall"
 	"time"
@@ -39,6 +40,8 @@ import (
 const minBoundaryLength = 32
 
 func v1GetFiles(_ *Command, req *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(req.Context(), "v1GetFiles")
+	defer traceTask.End()
 	query := req.URL.Query()
 	action := query.Get("action")
 	switch action {
@@ -345,6 +348,8 @@ func listFiles(path, pattern string, itself bool) ([]fileInfoResult, error) {
 }
 
 func v1PostFiles(_ *Command, req *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(req.Context(), "v1PostFiles")
+	defer traceTask.End()
 	contentType := req.Header.Get("Content-Type")
 	mediaType, params, err := mime.ParseMediaType(contentType)
 	if err != nil {

@@ -22,6 +22,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"runtime/trace"
 	"strconv"
 
 	"github.com/canonical/x-go/strutil"
@@ -44,6 +45,8 @@ type addedNotice struct {
 }
 
 func v1GetNotices(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetNotices")
+	defer traceTask.End()
 	// TODO(benhoyt): the design of notices presumes UIDs; if in future when we
 	//                support identities that aren't UID based, we'll need to fix this.
 	if user == nil || user.UID == nil {
@@ -180,6 +183,8 @@ func sanitizeTypesFilter(queryTypes []string) ([]state.NoticeType, error) {
 }
 
 func v1PostNotices(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostNotices")
+	defer traceTask.End()
 	if user == nil || user.UID == nil {
 		return Forbidden("cannot determine UID of request, so cannot create notice")
 	}
@@ -241,6 +246,8 @@ func v1PostNotices(c *Command, r *http.Request, user *UserState) Response {
 }
 
 func v1GetNotice(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetNotice")
+	defer traceTask.End()
 	if user == nil || user.UID == nil {
 		return Forbidden("cannot determine UID of request, so cannot retrieve notice")
 	}

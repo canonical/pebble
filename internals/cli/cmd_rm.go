@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"github.com/canonical/go-flags"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/client"
 )
@@ -49,11 +51,13 @@ func init() {
 }
 
 func (cmd *cmdRm) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdRm.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
 
-	return cmd.client.RemovePath(&client.RemovePathOptions{
+	return cmd.client.RemovePath(ctx, &client.RemovePathOptions{
 		Path:      cmd.Positional.Path,
 		Recursive: cmd.Recursive,
 	})

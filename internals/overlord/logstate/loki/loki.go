@@ -22,6 +22,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"runtime/trace"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,6 +144,8 @@ func encodeEntry(entry servicelog.Entry) lokiEntry {
 }
 
 func (c *Client) Flush(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.Flush")
+	defer region.End()
 	if len(c.entries) == 0 {
 		return nil // no-op
 	}

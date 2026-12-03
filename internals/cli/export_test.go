@@ -15,15 +15,19 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
 	"github.com/canonical/pebble/client"
 )
 
-func RunMain() error {
-	return Run(RunOptionsForTest())
+func RunMain(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "RunMain")
+	defer region.End()
+	return Run(ctx, RunOptionsForTest())
 }
 
 func RunOptionsForTest() *RunOptions {
@@ -87,7 +91,9 @@ func FakeIsStdinTTY(t bool) (restore func()) {
 	}
 }
 
-func PebbleMain() (exitCode int) {
+func PebbleMain(ctx context.Context) (exitCode int) {
+	region := trace.StartRegion(ctx, "PebbleMain")
+	defer region.End()
 	oldOsExit := osExit
 	osExit = func(code int) {
 		panic(&exitStatus{code})
@@ -102,7 +108,7 @@ func PebbleMain() (exitCode int) {
 			}
 		}
 	}()
-	if err := RunMain(); err != nil {
+	if err := RunMain(ctx); err != nil {
 		fmt.Fprintf(Stderr, "error: %v\n", err)
 		osExit(1)
 	}

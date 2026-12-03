@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"io"
@@ -24,10 +25,11 @@ import (
 )
 
 func (cs *clientSuite) TestPair(c *C) {
+	ctx := context.Background()
 	idCert := &x509.Certificate{}
 	cs.FakeTLSServer(idCert)
 	cs.rsp = `{"type": "sync", "result": null}`
-	cert, err := cs.cli.Pair()
+	cert, err := cs.cli.Pair(ctx)
 	c.Assert(cert, Equals, idCert)
 	c.Assert(err, IsNil)
 	c.Assert(cs.req.Method, Equals, "POST")
@@ -45,10 +47,11 @@ func (cs *clientSuite) TestPair(c *C) {
 }
 
 func (cs *clientSuite) TestPairError(c *C) {
+	ctx := context.Background()
 	idCert := &x509.Certificate{}
 	cs.FakeTLSServer(idCert)
 	cs.rsp = `{"type": "error", "result": {"message": "cannot pair client: pairing window not enabled"}}`
-	cert, err := cs.cli.Pair()
+	cert, err := cs.cli.Pair(ctx)
 	c.Assert(cert, IsNil)
 	c.Assert(err, ErrorMatches, `cannot pair client: pairing window not enabled`)
 	c.Assert(cs.req.Method, Equals, "POST")

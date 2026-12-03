@@ -70,9 +70,10 @@ func writeTestLayer(pebbleDir, layerYAML string) {
 }
 
 func (s *apiSuite) TestServicesStart(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 
 	soon := 0
@@ -117,9 +118,10 @@ func (s *apiSuite) TestServicesStart(c *C) {
 }
 
 func (s *apiSuite) TestServicesStop(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 
 	soon := 0
@@ -164,9 +166,10 @@ func (s *apiSuite) TestServicesStop(c *C) {
 }
 
 func (s *apiSuite) TestServicesAutoStart(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 
 	soon := 0
@@ -207,9 +210,10 @@ func (s *apiSuite) TestServicesAutoStart(c *C) {
 }
 
 func (s *apiSuite) TestServicesGet(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	s.daemon(c)
+	s.daemon(ctx, c)
 
 	// Execute
 	req, err := http.NewRequest("GET", "/v1/services", nil)
@@ -235,8 +239,9 @@ func (s *apiSuite) TestServicesGet(c *C) {
 }
 
 func (s *apiSuite) TestServicesGetNotes(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	s.startOverlord()
 
 	// Start test2
@@ -291,9 +296,10 @@ func (s *apiSuite) TestServicesGetNotes(c *C) {
 }
 
 func (s *apiSuite) TestServicesRestart(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 
 	soon := 0
@@ -340,9 +346,10 @@ func (s *apiSuite) TestServicesRestart(c *C) {
 }
 
 func (s *apiSuite) TestServicesReplan(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, servicesLayer)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 
 	soon := 0
@@ -382,6 +389,7 @@ func (s *apiSuite) TestServicesReplan(c *C) {
 }
 
 func (s *apiSuite) TestServicesReplanNoServices(c *C) {
+	ctx := context.Background()
 	// Setup
 	writeTestLayer(s.pebbleDir, `
 services:
@@ -389,7 +397,7 @@ services:
         override: replace
         command: sleep 300
 `)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	restore := FakeStateEnsureBefore(func(st *state.State, d time.Duration) {})
 	defer restore()
@@ -420,8 +428,9 @@ services:
 }
 
 func (s *apiSuite) TestServicesInvalidAction(c *C) {
+	ctx := context.Background()
 	// Setup.
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	c.Assert(d, NotNil)
 
 	// Execute.
@@ -441,6 +450,7 @@ func (s *apiSuite) TestServicesInvalidAction(c *C) {
 // Regression test for 3-lock deadlock issue described in
 // https://github.com/canonical/pebble/issues/314
 func (s *apiSuite) TestDeadlock(c *C) {
+	ctx := context.Background()
 	// Set up
 	writeTestLayer(s.pebbleDir, `
 services:
@@ -448,7 +458,7 @@ services:
         override: replace
         command: sleep 10
 `)
-	daemon, err := New(&Options{
+	daemon, err := New(ctx, &Options{
 		Dir:        s.pebbleDir,
 		SocketPath: s.pebbleDir + ".pebble.socket",
 	})

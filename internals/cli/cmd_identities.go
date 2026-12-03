@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"sort"
 	"strings"
 
@@ -60,11 +62,13 @@ type identitiesMap struct {
 }
 
 func (cmd *cmdIdentities) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdIdentities.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
 
-	identities, err := cmd.client.Identities(nil)
+	identities, err := cmd.client.Identities(ctx, nil)
 	if err != nil {
 		return err
 	}

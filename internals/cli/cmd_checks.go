@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"strconv"
 	"strings"
 
@@ -57,6 +59,8 @@ func init() {
 }
 
 func (cmd *cmdChecks) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdChecks.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -65,7 +69,7 @@ func (cmd *cmdChecks) Execute(args []string) error {
 		Level: client.CheckLevel(cmd.Level),
 		Names: cmd.Positional.Checks,
 	}
-	checks, err := cmd.client.Checks(&opts)
+	checks, err := cmd.client.Checks(ctx, &opts)
 	if err != nil {
 		return err
 	}
@@ -79,7 +83,7 @@ func (cmd *cmdChecks) Execute(args []string) error {
 			}
 			return nil
 		}
-		return cmd.writeText(checks)
+		return cmd.writeText(ctx, checks)
 	}
 
 	checkMap := make(map[string]*client.CheckInfo, len(checks))
@@ -93,7 +97,9 @@ type checksMap struct {
 	Checks map[string]*client.CheckInfo `json:"checks" yaml:"checks"`
 }
 
-func (cmd *cmdChecks) writeText(checks []*client.CheckInfo) error {
+func (cmd *cmdChecks) writeText(ctx context.Context, checks []*client.CheckInfo) error {
+	region := trace.StartRegion(ctx, "cmdChecks.writeText")
+	defer region.End()
 	w := tabWriter()
 	defer w.Flush()
 
@@ -117,12 +123,14 @@ func (cmd *cmdChecks) writeText(checks []*client.CheckInfo) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			check.Name, level, check.Startup, check.Status, successes, failures,
-			cmd.changeInfo(check))
+			cmd.changeInfo(ctx, check))
 	}
 	return nil
 }
 
-func (cmd *cmdChecks) changeInfo(check *client.CheckInfo) string {
+func (cmd *cmdChecks) changeInfo(ctx context.Context, check *client.CheckInfo) string {
+	region := trace.StartRegion(ctx, "cmdChecks.changeInfo")
+	defer region.End()
 	if check.ChangeID == "" {
 		return "-"
 	}
@@ -132,13 +140,13 @@ func (cmd *cmdChecks) changeInfo(check *client.CheckInfo) string {
 	}
 	// Try current change first, fall back to previous change if no logs.
 	logChangeID := check.ChangeID
-	log, err := cmd.lastTaskLog(logChangeID)
+	log, err := cmd.lastTaskLog(ctx, logChangeID)
 	if err != nil {
 		return fmt.Sprintf("%s (%v)", check.ChangeID, err)
 	}
 	if log == "" && check.PrevChangeID != "" {
 		logChangeID = check.PrevChangeID
-		log, err = cmd.lastTaskLog(logChangeID)
+		log, err = cmd.lastTaskLog(ctx, logChangeID)
 		if err != nil {
 			return fmt.Sprintf("%s (%v)", check.ChangeID, err)
 		}
@@ -155,8 +163,10 @@ func (cmd *cmdChecks) changeInfo(check *client.CheckInfo) string {
 	return fmt.Sprintf("%s (%s)", check.ChangeID, log)
 }
 
-func (cmd *cmdChecks) lastTaskLog(changeID string) (string, error) {
-	change, err := cmd.client.Change(changeID)
+func (cmd *cmdChecks) lastTaskLog(ctx context.Context, changeID string) (string, error) {
+	region := trace.StartRegion(ctx, "cmdChecks.lastTaskLog")
+	defer region.End()
+	change, err := cmd.client.Change(ctx, changeID)
 	if err != nil {
 		return "", err
 	}

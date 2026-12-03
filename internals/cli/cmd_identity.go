@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 	"gopkg.in/yaml.v3"
@@ -50,11 +52,13 @@ func init() {
 }
 
 func (cmd *cmdIdentity) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdIdentity.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
 
-	identities, err := cmd.client.Identities(nil)
+	identities, err := cmd.client.Identities(ctx, nil)
 	if err != nil {
 		return err
 	}

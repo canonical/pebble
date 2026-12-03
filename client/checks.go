@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"runtime/trace"
 )
 
 type ChecksOptions struct {
@@ -120,7 +121,11 @@ type CheckInfo struct {
 
 // Checks fetches information about specific health checks (or all of them),
 // ordered by check name.
-func (client *Client) Checks(opts *ChecksOptions) ([]*CheckInfo, error) {
+func (client *Client) Checks(ctx context.Context, opts *ChecksOptions) ([]*CheckInfo, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Checks")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Checks")
+	defer region.End()
 	if opts == nil {
 		opts = &ChecksOptions{}
 	}
@@ -132,7 +137,7 @@ func (client *Client) Checks(opts *ChecksOptions) ([]*CheckInfo, error) {
 		query["names"] = opts.Names
 	}
 	var checks []*CheckInfo
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/checks",
@@ -149,13 +154,21 @@ func (client *Client) Checks(opts *ChecksOptions) ([]*CheckInfo, error) {
 }
 
 // StartChecks starts the checks named in opts.Names.
-func (client *Client) StartChecks(opts *ChecksActionOptions) (*ChecksActionResult, error) {
-	return client.doMultiCheckAction("start", opts.Names)
+func (client *Client) StartChecks(ctx context.Context, opts *ChecksActionOptions) (*ChecksActionResult, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.StartChecks")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.StartChecks")
+	defer region.End()
+	return client.doMultiCheckAction(ctx, "start", opts.Names)
 }
 
 // StopChecks stops the checks named in opts.Names.
-func (client *Client) StopChecks(opts *ChecksActionOptions) (*ChecksActionResult, error) {
-	return client.doMultiCheckAction("stop", opts.Names)
+func (client *Client) StopChecks(ctx context.Context, opts *ChecksActionOptions) (*ChecksActionResult, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.StopChecks")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.StopChecks")
+	defer region.End()
+	return client.doMultiCheckAction(ctx, "stop", opts.Names)
 }
 
 type multiCheckActionData struct {
@@ -163,7 +176,9 @@ type multiCheckActionData struct {
 	Checks []string `json:"checks"`
 }
 
-func (client *Client) doMultiCheckAction(actionName string, checks []string) (*ChecksActionResult, error) {
+func (client *Client) doMultiCheckAction(ctx context.Context, actionName string, checks []string) (*ChecksActionResult, error) {
+	region := trace.StartRegion(ctx, "Client.doMultiCheckAction")
+	defer region.End()
 	action := multiCheckActionData{
 		Action: actionName,
 		Checks: checks,
@@ -173,7 +188,7 @@ func (client *Client) doMultiCheckAction(actionName string, checks []string) (*C
 		return nil, fmt.Errorf("cannot marshal multi-check action: %w", err)
 	}
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/checks",
@@ -204,7 +219,11 @@ type RefreshCheckResult struct {
 }
 
 // RefreshCheck runs a specific health check immediately.
-func (client *Client) RefreshCheck(opts *RefreshCheckOptions) (*RefreshCheckResult, error) {
+func (client *Client) RefreshCheck(ctx context.Context, opts *RefreshCheckOptions) (*RefreshCheckResult, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.RefreshCheck")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.RefreshCheck")
+	defer region.End()
 	payload := struct {
 		Name string `json:"name"`
 	}{
@@ -215,7 +234,7 @@ func (client *Client) RefreshCheck(opts *RefreshCheckOptions) (*RefreshCheckResu
 		return nil, fmt.Errorf("cannot marshal checks payload: %w", err)
 	}
 
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/checks/refresh",

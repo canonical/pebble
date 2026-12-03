@@ -16,10 +16,12 @@ package client_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
+	"runtime/trace"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -69,47 +71,51 @@ func (s *execSuite) TearDownTest(c *C) {
 }
 
 func (s *execSuite) TestExitZero(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"true"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"true"},
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 }
 
 func (s *execSuite) TestExitNonZero(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"false"},
 	}
-	process, reqBody := s.exec(c, opts, 1)
+	process, reqBody := s.exec(ctx, c, opts, 1)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"false"},
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	exitError, ok := err.(*client.ExitError)
 	c.Assert(ok, Equals, true, Commentf("expected *client.ExitError, got %T", err))
 	c.Assert(exitError.ExitCode(), Equals, 1)
 }
 
 func (s *execSuite) TestTimeout(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"sleep", "3"},
 		Timeout: time.Second,
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"sleep", "3"},
 		"timeout": "1s",
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 	c.Assert(s.req.URL.String(), Equals, "http://localhost/v1/changes/123/wait?timeout=2s")
 }
 
 func (s *execSuite) TestOtherOptions(c *C) {
+	ctx := context.Background()
 	userID := 1000
 	groupID := 2000
 	opts := &client.ExecOptions{
@@ -125,7 +131,7 @@ func (s *execSuite) TestOtherOptions(c *C) {
 		Height:      34,
 		Stderr:      io.Discard,
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command":      []any{"echo", "foo"},
 		"environment":  map[string]any{"K1": "V1", "K2": "V2"},
@@ -139,15 +145,16 @@ func (s *execSuite) TestOtherOptions(c *C) {
 		"height":       34.0,
 		"split-stderr": true,
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 }
 
 func (s *execSuite) TestWaitChangeError(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"foo"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"foo"},
 	})
@@ -164,15 +171,16 @@ func (s *execSuite) TestWaitChangeError(c *C) {
 		"status-code": 200,
 		"type": "sync"
 	}`
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, ErrorMatches, "change error!")
 }
 
 func (s *execSuite) TestWaitTasksError(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"foo"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"foo"},
 	})
@@ -188,15 +196,16 @@ func (s *execSuite) TestWaitTasksError(c *C) {
 		"status-code": 200,
 		"type": "sync"
 	}`
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, ErrorMatches, "expected exec change to contain at least one task")
 }
 
 func (s *execSuite) TestWaitExitCodeError(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"foo"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"foo"},
 	})
@@ -216,15 +225,16 @@ func (s *execSuite) TestWaitExitCodeError(c *C) {
 		"status-code": 200,
 		"type": "sync"
 	}`
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, ErrorMatches, "cannot get exit code: .*")
 }
 
 func (s *execSuite) TestSendSignal(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"server"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"server"},
 	})
@@ -239,10 +249,11 @@ func (s *execSuite) TestSendSignal(c *C) {
 }
 
 func (s *execSuite) TestSendResize(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"server"},
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"server"},
 	})
@@ -257,6 +268,7 @@ func (s *execSuite) TestSendResize(c *C) {
 }
 
 func (s *execSuite) TestOutputCombined(c *C) {
+	ctx := context.Background()
 	stdout := bytes.Buffer{}
 	s.stdioWs.reads = append(s.stdioWs.reads,
 		read{websocket.BinaryMessage, "OUT\n"},
@@ -267,16 +279,17 @@ func (s *execSuite) TestOutputCombined(c *C) {
 		Command: []string{"/bin/sh", "-c", "echo OUT; echo ERR >err"},
 		Stdout:  &stdout,
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"/bin/sh", "-c", "echo OUT; echo ERR >err"},
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 	c.Assert(stdout.String(), Equals, "OUT\nERR\n")
 }
 
 func (s *execSuite) TestOutputSplit(c *C) {
+	ctx := context.Background()
 	stdout := bytes.Buffer{}
 	stderr := bytes.Buffer{}
 	s.stdioWs.reads = append(s.stdioWs.reads,
@@ -292,18 +305,19 @@ func (s *execSuite) TestOutputSplit(c *C) {
 		Stdout:  &stdout,
 		Stderr:  &stderr,
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command":      []any{"/bin/sh", "-c", "echo OUT; echo ERR >err"},
 		"split-stderr": true,
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 	c.Assert(stdout.String(), Equals, "OUT\n")
 	c.Assert(stderr.String(), Equals, "ERR\n")
 }
 
 func (s *execSuite) TestStdinAndStdout(c *C) {
+	ctx := context.Background()
 	stdout := bytes.Buffer{}
 	s.stdioWs.reads = append(s.stdioWs.reads,
 		read{websocket.BinaryMessage, "FOO\nBAR BAZZ\n"},
@@ -314,11 +328,11 @@ func (s *execSuite) TestStdinAndStdout(c *C) {
 		Stdin:   bytes.NewBufferString("foo\nBar BAZZ\n"),
 		Stdout:  &stdout,
 	}
-	process, reqBody := s.exec(c, opts, 0)
+	process, reqBody := s.exec(ctx, c, opts, 0)
 	c.Assert(reqBody, DeepEquals, map[string]any{
 		"command": []any{"awk", "{ print toupper($0) }"},
 	})
-	err := s.wait(c, process)
+	err := s.wait(ctx, c, process)
 	c.Assert(err, IsNil)
 	c.Assert(stdout.String(), Equals, "FOO\nBAR BAZZ\n")
 	c.Assert(s.stdioWs.writes, DeepEquals, []write{
@@ -369,9 +383,11 @@ func (w *testWebsocket) WriteJSON(v any) error {
 	return nil
 }
 
-func (s *execSuite) exec(c *C, opts *client.ExecOptions, exitCode int) (process *client.ExecProcess, requestBody map[string]any) {
+func (s *execSuite) exec(ctx context.Context, c *C, opts *client.ExecOptions, exitCode int) (process *client.ExecProcess, requestBody map[string]any) {
+	region := trace.StartRegion(ctx, "execSuite.exec")
+	defer region.End()
 	s.addResponses("123", exitCode)
-	process, err := s.cli.Exec(opts)
+	process, err := s.cli.Exec(ctx, opts)
 	c.Assert(err, IsNil)
 	c.Assert(s.req.Method, Equals, "POST")
 	c.Assert(s.req.URL.String(), Equals, "http://localhost/v1/exec")
@@ -380,8 +396,10 @@ func (s *execSuite) exec(c *C, opts *client.ExecOptions, exitCode int) (process 
 	return process, requestBody
 }
 
-func (s *execSuite) wait(c *C, process *client.ExecProcess) error {
-	err := process.Wait()
+func (s *execSuite) wait(ctx context.Context, c *C, process *client.ExecProcess) error {
+	region := trace.StartRegion(ctx, "execSuite.wait")
+	defer region.End()
+	err := process.Wait(ctx)
 	c.Assert(s.req.Method, Equals, "GET")
 	c.Assert(s.req.URL.Scheme, Equals, "http")
 	c.Assert(s.req.URL.Host, Equals, "localhost")

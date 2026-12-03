@@ -15,7 +15,9 @@
 package overlord_test
 
 import (
+	"context"
 	"errors"
+	"runtime/trace"
 
 	. "gopkg.in/check.v1"
 
@@ -45,7 +47,9 @@ func (fm *fakeManager) StartUp() error {
 	return fm.startupError
 }
 
-func (fm *fakeManager) Ensure() error {
+func (fm *fakeManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "fakeManager.Ensure")
+	defer region.End()
 	*fm.calls = append(*fm.calls, "ensure:"+fm.name)
 	return fm.ensureError
 }
@@ -103,6 +107,7 @@ func (ses *stateEngineSuite) TestStartUpError(c *C) {
 }
 
 func (ses *stateEngineSuite) TestEnsure(c *C) {
+	ctx := context.Background()
 	s := state.New(nil)
 	se := overlord.NewStateEngine(s)
 
@@ -114,21 +119,22 @@ func (ses *stateEngineSuite) TestEnsure(c *C) {
 	se.AddManager(mgr1)
 	se.AddManager(mgr2)
 
-	err := se.Ensure()
+	err := se.Ensure(ctx)
 	c.Check(err, ErrorMatches, "state engine skipped startup")
 	c.Assert(se.StartUp(), IsNil)
 	calls = []string{}
 
-	err = se.Ensure()
+	err = se.Ensure(ctx)
 	c.Assert(err, IsNil)
 	c.Check(calls, DeepEquals, []string{"ensure:mgr1", "ensure:mgr2"})
 
-	err = se.Ensure()
+	err = se.Ensure(ctx)
 	c.Assert(err, IsNil)
 	c.Check(calls, DeepEquals, []string{"ensure:mgr1", "ensure:mgr2", "ensure:mgr1", "ensure:mgr2"})
 }
 
 func (ses *stateEngineSuite) TestEnsureError(c *C) {
+	ctx := context.Background()
 	s := state.New(nil)
 	se := overlord.NewStateEngine(s)
 
@@ -146,12 +152,13 @@ func (ses *stateEngineSuite) TestEnsureError(c *C) {
 	c.Assert(se.StartUp(), IsNil)
 	calls = []string{}
 
-	err := se.Ensure()
+	err := se.Ensure(ctx)
 	c.Check(err.Error(), DeepEquals, "state ensure errors: [boom1 boom2]")
 	c.Check(calls, DeepEquals, []string{"ensure:mgr1", "ensure:mgr2"})
 }
 
 func (ses *stateEngineSuite) TestStop(c *C) {
+	ctx := context.Background()
 	s := state.New(nil)
 	se := overlord.NewStateEngine(s)
 
@@ -171,6 +178,6 @@ func (ses *stateEngineSuite) TestStop(c *C) {
 	se.Stop()
 	c.Check(calls, HasLen, 2)
 
-	err := se.Ensure()
+	err := se.Ensure(ctx)
 	c.Check(err, ErrorMatches, "state engine already stopped")
 }

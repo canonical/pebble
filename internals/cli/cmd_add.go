@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -58,6 +60,8 @@ func init() {
 }
 
 func (cmd *cmdAdd) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdAdd.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -71,7 +75,7 @@ func (cmd *cmdAdd) Execute(args []string) error {
 		Label:     cmd.Positional.Label,
 		LayerData: data,
 	}
-	err = cmd.client.AddLayer(&opts)
+	err = cmd.client.AddLayer(ctx, &opts)
 	if err != nil {
 		return err
 	}

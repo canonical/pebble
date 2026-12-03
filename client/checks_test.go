@@ -15,6 +15,7 @@
 package client_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 
@@ -24,6 +25,7 @@ import (
 )
 
 func (cs *clientSuite) TestChecksGet(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": [
 			{"name": "chk1", "status": "up"},
@@ -39,7 +41,7 @@ func (cs *clientSuite) TestChecksGet(c *check.C) {
 		Level: client.AliveLevel,
 		Names: []string{"chk1", "chk3", "chk5"},
 	}
-	checks, err := cs.cli.Checks(&opts)
+	checks, err := cs.cli.Checks(ctx, &opts)
 	c.Assert(err, check.IsNil)
 	c.Assert(checks, check.DeepEquals,
 		[]*client.CheckInfo{{
@@ -62,6 +64,7 @@ func (cs *clientSuite) TestChecksGet(c *check.C) {
 }
 
 func (cs *clientSuite) TestChecksNilOptions(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"type": "sync",
 		"status-code": 200,
@@ -69,12 +72,13 @@ func (cs *clientSuite) TestChecksNilOptions(c *check.C) {
 		"result": []
 	}`
 
-	checks, err := cs.cli.Checks(nil)
+	checks, err := cs.cli.Checks(ctx, nil)
 	c.Assert(err, check.IsNil)
 	c.Assert(checks, check.HasLen, 0)
 	c.Assert(cs.req.URL.Query(), check.DeepEquals, url.Values{})
 }
 func (cs *clientSuite) TestStartChecks(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {"changed": ["chk1", "chk2"]},
 		"status": "OK",
@@ -85,7 +89,7 @@ func (cs *clientSuite) TestStartChecks(c *check.C) {
 	opts := client.ChecksActionOptions{
 		Names: []string{"chk1", "chk2"},
 	}
-	results, err := cs.cli.StartChecks(&opts)
+	results, err := cs.cli.StartChecks(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(results.Changed, check.DeepEquals, []string{"chk1", "chk2"})
 	c.Assert(cs.req.Method, check.Equals, "POST")
@@ -96,10 +100,10 @@ func (cs *clientSuite) TestStartChecks(c *check.C) {
 	c.Check(body, check.HasLen, 2)
 	c.Check(body["action"], check.Equals, "start")
 	c.Check(body["checks"], check.DeepEquals, []any{"chk1", "chk2"})
-
 }
 
 func (cs *clientSuite) TestStopChecks(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {"changed": ["chk1"]},
 		"status": "OK",
@@ -110,7 +114,7 @@ func (cs *clientSuite) TestStopChecks(c *check.C) {
 	opts := client.ChecksActionOptions{
 		Names: []string{"chk1", "chk2"},
 	}
-	results, err := cs.cli.StopChecks(&opts)
+	results, err := cs.cli.StopChecks(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(results.Changed, check.DeepEquals, []string{"chk1"})
 	c.Assert(cs.req.Method, check.Equals, "POST")
@@ -124,6 +128,7 @@ func (cs *clientSuite) TestStopChecks(c *check.C) {
 }
 
 func (cs *clientSuite) TestRefreshCheck(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {
 			"info": {
@@ -143,7 +148,7 @@ func (cs *clientSuite) TestRefreshCheck(c *check.C) {
 	opts := client.RefreshCheckOptions{
 		Name: "chk1",
 	}
-	results, err := cs.cli.RefreshCheck(&opts)
+	results, err := cs.cli.RefreshCheck(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(results.Info, check.DeepEquals, client.CheckInfo{
 		Name:      "chk1",
@@ -163,6 +168,7 @@ func (cs *clientSuite) TestRefreshCheck(c *check.C) {
 }
 
 func (cs *clientSuite) TestRefreshCheckError(c *check.C) {
+	ctx := context.Background()
 	cs.rsp = `{
 		"result": {
 			"info": {
@@ -183,7 +189,7 @@ func (cs *clientSuite) TestRefreshCheckError(c *check.C) {
 	opts := client.RefreshCheckOptions{
 		Name: "chk1",
 	}
-	results, err := cs.cli.RefreshCheck(&opts)
+	results, err := cs.cli.RefreshCheck(ctx, &opts)
 	c.Check(err, check.IsNil)
 	c.Check(results.Info, check.DeepEquals, client.CheckInfo{
 		Name:      "chk1",

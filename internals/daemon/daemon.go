@@ -29,6 +29,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,7 +176,7 @@ type Daemon struct {
 	serve                   *http.Server
 	httpListenersClosed     chan struct{}
 	httpListenersClosedOnce sync.Once
-	tomb                    tomb.Tomb
+	tomb                    *tomb.Tomb
 	router                  *http.ServeMux
 	standbyOpinions         *standby.StandbyOpinions
 
@@ -616,17 +617,21 @@ func (d *Daemon) Start() error {
 	d.initStandbyHandling()
 
 	d.overlord.Loop()
-
 	d.tomb.Go(func() error {
+		ctx := d.tomb.Context(nil)
+		region := trace.StartRegion(ctx, "Daemon.Start")
+		defer region.End()
 		if err := d.serve.Serve(d.generalListener); err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
 			return err
 		}
 		return nil
 	})
-
 	if d.httpListener != nil {
 		// Start additional HTTP API
 		d.tomb.Go(func() error {
+			ctx := d.tomb.Context(nil)
+			region := trace.StartRegion(ctx, "d.tomb.Go")
+			defer region.End()
 			err := d.serve.Serve(d.httpListener)
 			if err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
 				return err
@@ -637,6 +642,9 @@ func (d *Daemon) Start() error {
 	if d.httpsListener != nil {
 		// Start additional HTTPS API
 		d.tomb.Go(func() error {
+			ctx := d.tomb.Context(nil)
+			region := trace.StartRegion(ctx, "d.tomb.Go")
+			defer region.End()
 			err := d.serve.Serve(d.httpsListener)
 			if err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
 				return err
@@ -1021,10 +1029,13 @@ func (d *Daemon) pairingWindowEnabled() bool {
 	return pairingManager.PairingEnabled()
 }
 
-func New(opts *Options) (*Daemon, error) {
+func New(ctx context.Context, opts *Options) (*Daemon, error) {
+	region := trace.StartRegion(ctx, "New")
+	defer region.End()
 	d := &Daemon{
 		options: opts,
 	}
+	d.tomb, _ = tomb.WithContext(ctx)
 
 	ovldOptions := overlord.Options{
 		PebbleDir:      opts.Dir,
@@ -1036,7 +1047,7 @@ func New(opts *Options) (*Daemon, error) {
 		Persist:        opts.Persist,
 	}
 
-	ovld, err := overlord.New(&ovldOptions)
+	ovld, err := overlord.New(ctx, &ovldOptions)
 	if err == errExpectedReboot {
 		// we proceed without overlord until we reach Stop
 		// where we will schedule and wait again for a system restart.

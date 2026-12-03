@@ -15,7 +15,9 @@
 package planstate
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 	"slices"
 	"strings"
 	"sync"
@@ -296,7 +298,9 @@ func findLayer(layers []*plan.Layer, label string) (int, *plan.Layer) {
 }
 
 // Ensure implements StateManager.Ensure.
-func (m *PlanManager) Ensure() error {
+func (m *PlanManager) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "PlanManager.Ensure")
+	defer region.End()
 	return nil
 }
 

@@ -15,8 +15,10 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -121,6 +123,8 @@ func commandEnterFlags(commander flags.Commander) (enterFlags enterFlags, suppor
 }
 
 func (cmd *cmdEnter) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdEnter.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -133,7 +137,7 @@ func (cmd *cmdEnter) Execute(args []string) error {
 	}
 
 	if len(cmd.Positional.Cmd) == 0 {
-		runCmd.run(nil)
+		runCmd.run(ctx, nil)
 		return nil
 	}
 
@@ -203,7 +207,7 @@ func (cmd *cmdEnter) Execute(args []string) error {
 
 	go func() {
 		defer func() { runResultCh <- recover() }()
-		runCmd.run(runReadyCh)
+		runCmd.run(ctx, runReadyCh)
 	}()
 
 	select {

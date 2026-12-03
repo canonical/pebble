@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +52,7 @@ func (s *execSuite) SetUpSuite(c *C) {
 }
 
 func (s *execSuite) SetUpTest(c *C) {
+	ctx := context.Background()
 	plan.RegisterSectionExtension(pairingstate.PairingField, &pairingstate.SectionExtension{})
 	err := reaper.Start()
 	if err != nil {
@@ -57,7 +60,7 @@ func (s *execSuite) SetUpTest(c *C) {
 	}
 
 	socketPath := c.MkDir() + ".pebble.socket"
-	daemon, err := New(&Options{
+	daemon, err := New(ctx, &Options{
 		Dir:        c.MkDir(),
 		SocketPath: socketPath,
 	})
@@ -72,11 +75,12 @@ func (s *execSuite) SetUpTest(c *C) {
 }
 
 func (s *execSuite) TearDownTest(c *C) {
-	s.client.CloseIdleConnections()
+	ctx := context.Background()
+	s.client.CloseIdleConnections(ctx)
 	err := s.daemon.Stop(nil)
 	c.Check(err, IsNil)
 
-	err = reaper.Stop()
+	err = reaper.Stop(ctx)
 	if err != nil {
 		c.Fatalf("cannot stop reaper: %v", err)
 	}
@@ -86,10 +90,11 @@ func (s *execSuite) TearDownTest(c *C) {
 // Some of these tests use the Go client for simplicity.
 
 func (s *execSuite) TestStdinStdout(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
-	stdout, stderr, waitErr := s.exec(c, "foo bar", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "foo bar", &client.ExecOptions{
 		Command: []string{"cat"},
 	})
 	c.Check(waitErr, IsNil)
@@ -100,7 +105,8 @@ func (s *execSuite) TestStdinStdout(c *C) {
 }
 
 func (s *execSuite) TestStderr(c *C) {
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	ctx := context.Background()
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "echo some stderr! >&2"},
 	})
 	c.Check(waitErr, IsNil)
@@ -109,20 +115,22 @@ func (s *execSuite) TestStderr(c *C) {
 }
 
 func (s *execSuite) TestCombinedStderr(c *C) {
+	ctx := context.Background()
 	outBuf := &bytes.Buffer{}
 	opts := &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "echo OUT; echo ERR! >&2"},
 		Stdout:  outBuf,
 	}
-	process, err := s.client.Exec(opts)
+	process, err := s.client.Exec(ctx, opts)
 	c.Assert(err, IsNil)
-	err = process.Wait()
+	err = process.Wait(ctx)
 	c.Check(err, IsNil)
 	c.Check(outBuf.String(), Equals, "OUT\nERR!\n")
 }
 
 func (s *execSuite) TestEnvironment(c *C) {
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	ctx := context.Background()
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command:     []string{"/bin/sh", "-c", "echo FOO=$FOO"},
 		Environment: map[string]string{"FOO": "bar"},
 	})
@@ -132,10 +140,11 @@ func (s *execSuite) TestEnvironment(c *C) {
 }
 
 func (s *execSuite) TestEnvironmentInheritedFromDaemon(c *C) {
+	ctx := context.Background()
 	restore := fakeEnv("FOO", "bar")
 	defer restore()
 
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "echo FOO=$FOO"},
 	})
 	c.Check(waitErr, IsNil)
@@ -143,7 +152,7 @@ func (s *execSuite) TestEnvironmentInheritedFromDaemon(c *C) {
 	c.Check(stderr, Equals, "")
 
 	// Check that requested environment takes precedence.
-	stdout, stderr, waitErr = s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr = s.exec(ctx, c, "", &client.ExecOptions{
 		Command:     []string{"/bin/sh", "-c", "echo FOO=$FOO"},
 		Environment: map[string]string{"FOO": "foo"},
 	})
@@ -153,8 +162,9 @@ func (s *execSuite) TestEnvironmentInheritedFromDaemon(c *C) {
 }
 
 func (s *execSuite) TestWorkingDir(c *C) {
+	ctx := context.Background()
 	workingDir := c.MkDir()
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command:    []string{"pwd"},
 		WorkingDir: workingDir,
 	})
@@ -164,7 +174,8 @@ func (s *execSuite) TestWorkingDir(c *C) {
 }
 
 func (s *execSuite) TestWorkingDirDoesNotExist(c *C) {
-	_, err := s.client.Exec(&client.ExecOptions{
+	ctx := context.Background()
+	_, err := s.client.Exec(ctx, &client.ExecOptions{
 		Command:    []string{"pwd"},
 		WorkingDir: "/non/existent",
 	})
@@ -172,10 +183,11 @@ func (s *execSuite) TestWorkingDirDoesNotExist(c *C) {
 }
 
 func (s *execSuite) TestWorkingDirNotADirectory(c *C) {
+	ctx := context.Background()
 	path := filepath.Join(c.MkDir(), "test")
 	err := os.WriteFile(path, nil, 0o777)
 	c.Assert(err, IsNil)
-	_, err = s.client.Exec(&client.ExecOptions{
+	_, err = s.client.Exec(ctx, &client.ExecOptions{
 		Command:    []string{"pwd"},
 		WorkingDir: path,
 	})
@@ -183,7 +195,8 @@ func (s *execSuite) TestWorkingDirNotADirectory(c *C) {
 }
 
 func (s *execSuite) TestExitError(c *C) {
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	ctx := context.Background()
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "echo OUT; echo ERR >&2; exit 42"},
 	})
 	c.Check(waitErr.Error(), Equals, "exit status 42")
@@ -197,7 +210,8 @@ func (s *execSuite) TestExitError(c *C) {
 }
 
 func (s *execSuite) TestTimeout(c *C) {
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	ctx := context.Background()
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"sleep", "1"},
 		Timeout: 10 * time.Millisecond,
 	})
@@ -207,6 +221,7 @@ func (s *execSuite) TestTimeout(c *C) {
 }
 
 func (s *execSuite) TestContextNoOverrides(c *C) {
+	ctx := context.Background()
 	dir := c.MkDir()
 	err := s.daemon.overlord.PlanManager().AppendLayer(&plan.Layer{
 		Label: "layer1",
@@ -220,7 +235,7 @@ func (s *execSuite) TestContextNoOverrides(c *C) {
 	}, false)
 	c.Assert(err, IsNil)
 
-	stdout, stderr, err := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, err := s.exec(ctx, c, "", &client.ExecOptions{
 		Command:        []string{"/bin/sh", "-c", "echo FOO=$FOO BAR=$BAR; pwd"},
 		ServiceContext: "svc1",
 	})
@@ -230,6 +245,7 @@ func (s *execSuite) TestContextNoOverrides(c *C) {
 }
 
 func (s *execSuite) TestContextOverrides(c *C) {
+	ctx := context.Background()
 	err := s.daemon.overlord.PlanManager().AppendLayer(&plan.Layer{
 		Label: "layer1",
 		Services: map[string]*plan.Service{"svc1": {
@@ -243,7 +259,7 @@ func (s *execSuite) TestContextOverrides(c *C) {
 	c.Assert(err, IsNil)
 
 	overrideDir := c.MkDir()
-	stdout, stderr, err := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, err := s.exec(ctx, c, "", &client.ExecOptions{
 		Command:        []string{"/bin/sh", "-c", "echo FOO=$FOO BAR=$BAR; pwd"},
 		ServiceContext: "svc1",
 		Environment:    map[string]string{"FOO": "oof"},
@@ -255,11 +271,12 @@ func (s *execSuite) TestContextOverrides(c *C) {
 }
 
 func (s *execSuite) TestCurrentUserGroup(c *C) {
+	ctx := context.Background()
 	current, err := user.Current()
 	c.Assert(err, IsNil)
 	group, err := user.LookupGroupId(current.Gid)
 	c.Assert(err, IsNil)
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "id -n -u && id -n -g"},
 		User:    current.Username,
 		Group:   group.Name,
@@ -270,6 +287,7 @@ func (s *execSuite) TestCurrentUserGroup(c *C) {
 }
 
 func (s *execSuite) TestUserGroup(c *C) {
+	ctx := context.Background()
 	if os.Getuid() != 0 {
 		c.Skip("requires running as root")
 	}
@@ -278,7 +296,7 @@ func (s *execSuite) TestUserGroup(c *C) {
 	if username == "" || group == "" {
 		c.Fatalf("must set PEBBLE_TEST_USER and PEBBLE_TEST_GROUP")
 	}
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "id -n -u && id -n -g"},
 		User:    username,
 		Group:   group,
@@ -287,7 +305,7 @@ func (s *execSuite) TestUserGroup(c *C) {
 	c.Check(stdout, Equals, username+"\n"+group+"\n")
 	c.Check(stderr, Equals, "")
 
-	_, err := s.client.Exec(&client.ExecOptions{
+	_, err := s.client.Exec(ctx, &client.ExecOptions{
 		Command:     []string{"pwd"},
 		Environment: map[string]string{"HOME": "/non/existent"},
 		User:        username,
@@ -297,6 +315,7 @@ func (s *execSuite) TestUserGroup(c *C) {
 }
 
 func (s *execSuite) TestUserIDGroupID(c *C) {
+	ctx := context.Background()
 	if os.Getuid() != 0 {
 		c.Skip("requires running as root")
 	}
@@ -313,7 +332,7 @@ func (s *execSuite) TestUserIDGroupID(c *C) {
 	c.Assert(err, IsNil)
 	gid, err := strconv.Atoi(g.Gid)
 	c.Assert(err, IsNil)
-	stdout, stderr, waitErr := s.exec(c, "", &client.ExecOptions{
+	stdout, stderr, waitErr := s.exec(ctx, c, "", &client.ExecOptions{
 		Command: []string{"/bin/sh", "-c", "id -n -u && id -n -g"},
 		UserID:  &uid,
 		GroupID: &gid,
@@ -331,7 +350,8 @@ func (s *execSuite) TestUserIDGroupID(c *C) {
 // killed, which happens in Overlord.Stop -- but that was called after
 // Server.Shutdown, so Shutdown always ran out its full timeout.
 func (s *execSuite) TestStopWhileExecRunning(c *C) {
-	process, err := s.client.Exec(&client.ExecOptions{
+	ctx := context.Background()
+	process, err := s.client.Exec(ctx, &client.ExecOptions{
 		Command: []string{"sleep", "30"},
 		Stdin:   strings.NewReader(""),
 		Stdout:  io.Discard,
@@ -343,7 +363,7 @@ func (s *execSuite) TestStopWhileExecRunning(c *C) {
 	// long-poll GET /v1/changes/{id}/wait request is definitely in flight.
 	waitDone := make(chan error, 1)
 	go func() {
-		waitDone <- process.Wait()
+		waitDone <- process.Wait(ctx)
 	}()
 	time.Sleep(50 * time.Millisecond)
 
@@ -362,32 +382,35 @@ func (s *execSuite) TestStopWhileExecRunning(c *C) {
 	}
 }
 
-func (s *execSuite) exec(c *C, stdin string, opts *client.ExecOptions) (stdout, stderr string, waitErr error) {
+func (s *execSuite) exec(ctx context.Context, c *C, stdin string, opts *client.ExecOptions) (stdout, stderr string, waitErr error) {
+	region := trace.StartRegion(ctx, "execSuite.exec")
+	defer region.End()
 	outBuf := &bytes.Buffer{}
 	errBuf := &bytes.Buffer{}
 	opts.Stdin = strings.NewReader(stdin)
 	opts.Stdout = outBuf
 	opts.Stderr = errBuf
-	process, err := s.client.Exec(opts)
+	process, err := s.client.Exec(ctx, opts)
 	c.Assert(err, IsNil)
-	waitErr = process.Wait()
+	waitErr = process.Wait(ctx)
 	return outBuf.String(), errBuf.String(), waitErr
 }
 
 func (s *execSuite) TestSignal(c *C) {
+	ctx := context.Background()
 	opts := &client.ExecOptions{
 		Command: []string{"sleep", "1"},
 		Stdin:   strings.NewReader(""),
 		Stdout:  io.Discard,
 		Stderr:  io.Discard,
 	}
-	process, err := s.client.Exec(opts)
+	process, err := s.client.Exec(ctx, opts)
 	c.Assert(err, IsNil)
 
 	err = process.SendSignal("SIGINT")
 	c.Assert(err, IsNil)
 
-	err = process.Wait()
+	err = process.Wait(ctx)
 	c.Check(err, NotNil)
 
 	exitCode := 0
@@ -398,6 +421,7 @@ func (s *execSuite) TestSignal(c *C) {
 }
 
 func (s *execSuite) TestStreaming(c *C) {
+	ctx := context.Background()
 	stdinCh := make(chan []byte)
 	stdoutCh := make(chan []byte)
 	opts := &client.ExecOptions{
@@ -406,7 +430,7 @@ func (s *execSuite) TestStreaming(c *C) {
 		Stdout:  channelWriter{stdoutCh},
 		Stderr:  io.Discard,
 	}
-	process, err := s.client.Exec(opts)
+	process, err := s.client.Exec(ctx, opts)
 	c.Assert(err, IsNil)
 
 	for i := range 20 {
@@ -430,7 +454,7 @@ func (s *execSuite) TestStreaming(c *C) {
 		c.Fatalf("timed out waiting to write to stdin")
 	}
 
-	err = process.Wait()
+	err = process.Wait(ctx)
 	c.Check(err, IsNil)
 }
 

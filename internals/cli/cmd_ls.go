@@ -15,10 +15,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	pathpkg "path"
+	"runtime/trace"
 	"strings"
 	"time"
 
@@ -118,6 +120,8 @@ func fileInfoToEntry(fi *client.FileInfo) fileEntry {
 }
 
 func (cmd *cmdLs) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdLs.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -127,7 +131,7 @@ func (cmd *cmdLs) Execute(args []string) error {
 		return err
 	}
 
-	files, err := cmd.client.ListFiles(&client.ListFilesOptions{
+	files, err := cmd.client.ListFiles(ctx, &client.ListFilesOptions{
 		Path:    path,
 		Pattern: pattern,
 		Itself:  cmd.Directory,

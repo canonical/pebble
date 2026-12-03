@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -26,6 +27,7 @@ import (
 )
 
 func (s *apiSuite) TestSignalsSend(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, `
 services:
     test1:
@@ -33,7 +35,7 @@ services:
         command: sleep 10
         on-failure: ignore
 `)
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	s.startOverlord()
 
 	// Start test service
@@ -125,7 +127,8 @@ func (s *apiSuite) TestSignalsNoServices(c *C) {
 }
 
 func (s *apiSuite) TestSignalsServiceNotRunning(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 	payload := bytes.NewBufferString(`{"signal": "SIGTERM", "services": ["test1"]}`)
 	req, err := http.NewRequest("POST", "/v1/signals", payload)
 	c.Assert(err, IsNil)

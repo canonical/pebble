@@ -15,6 +15,8 @@
 package state
 
 import (
+	"context"
+	"runtime/trace"
 	"sync"
 	"time"
 
@@ -24,7 +26,7 @@ import (
 )
 
 // HandlerFunc is the type of function for the handlers
-type HandlerFunc func(task *Task, tomb *tomb.Tomb) error
+type HandlerFunc func(ctx context.Context, task *Task, tomb *tomb.Tomb) error
 
 // Retry is returned from a handler to signal that is ok to rerun the
 // task at a later point. It's to be used also when a task goroutine
@@ -184,7 +186,9 @@ func (r *TaskRunner) AddBlocked(pred func(t *Task, running []*Task) bool) {
 }
 
 // run must be called with the state lock in place
-func (r *TaskRunner) run(t *Task) {
+func (r *TaskRunner) run(ctx context.Context, t *Task) {
+	region := trace.StartRegion(ctx, "TaskRunner.run")
+	defer region.End()
 	var handler HandlerFunc
 	var accuRuntime func(dur time.Duration)
 	switch t.Status() {
@@ -210,14 +214,17 @@ func (r *TaskRunner) run(t *Task) {
 	}
 
 	t.At(time.Time{}) // clear schedule
-	tomb := &tomb.Tomb{}
+	tomb, _ := tomb.WithContext(ctx)
 	r.tombs[t.ID()] = tomb
 	tomb.Go(func() error {
+		ctx := tomb.Context(nil)
+		region := trace.StartRegion(ctx, "TaskRunner.run")
+		defer region.End()
 		// Capture the error result with tomb.Kill so we can
 		// use tomb.Err uniformly to consider both it or a
 		// overriding previous Kill reason.
 		t0 := time.Now()
-		tomb.Kill(handler(t, tomb))
+		tomb.Kill(handler(ctx, t, tomb))
 		t1 := time.Now()
 
 		// Locks must be acquired in the same order everywhere.
@@ -306,7 +313,9 @@ func (r *TaskRunner) run(t *Task) {
 	})
 }
 
-func (r *TaskRunner) clean(t *Task) {
+func (r *TaskRunner) clean(ctx context.Context, t *Task) {
+	region := trace.StartRegion(ctx, "TaskRunner.clean")
+	defer region.End()
 	if !t.Change().IsReady() {
 		// Whole Change is not ready so don't run cleanups yet.
 		return
@@ -318,10 +327,13 @@ func (r *TaskRunner) clean(t *Task) {
 		return
 	}
 
-	tomb := &tomb.Tomb{}
+	tomb, _ := tomb.WithContext(ctx)
 	r.tombs[t.ID()] = tomb
 	tomb.Go(func() error {
-		tomb.Kill(cleanup(t, tomb))
+		ctx := tomb.Context(nil)
+		region := trace.StartRegion(ctx, "TaskRunner.clean")
+		defer region.End()
+		tomb.Kill(cleanup(ctx, t, tomb))
 
 		// Locks must be acquired in the same order everywhere.
 		r.mu.Lock()
@@ -375,7 +387,9 @@ func (r *TaskRunner) tryUndo(t *Task) {
 // Ensure starts new goroutines for all known tasks with no pending
 // dependencies.
 // Note that Ensure will lock the state.
-func (r *TaskRunner) Ensure() error {
+func (r *TaskRunner) Ensure(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "TaskRunner.Ensure")
+	defer region.End()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -425,7 +439,7 @@ ConsiderTasks:
 		status := t.Status()
 		if status.Ready() {
 			if !t.IsClean() {
-				r.clean(t)
+				r.clean(ctx, t)
 			}
 			continue
 		}
@@ -469,7 +483,7 @@ ConsiderTasks:
 		}
 
 		logger.Debugf("Running task %s on %s: %s", t.ID(), t.Status(), t.Summary())
-		r.run(t)
+		r.run(ctx, t)
 
 		running = append(running, t)
 	}

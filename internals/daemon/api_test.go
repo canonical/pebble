@@ -15,13 +15,16 @@
 package daemon
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"math/big"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime/trace"
 	"time"
 
 	"gopkg.in/check.v1"
@@ -53,6 +56,7 @@ func (s *apiSuite) SetUpTest(c *check.C) {
 }
 
 func (s *apiSuite) TearDownTest(c *check.C) {
+	ctx := context.Background()
 	if s.d != nil {
 		s.d.Overlord().Stop()
 		s.d = nil
@@ -60,18 +64,20 @@ func (s *apiSuite) TearDownTest(c *check.C) {
 	s.overlordStarted = false
 	s.pebbleDir = ""
 
-	err := reaper.Stop()
+	err := reaper.Stop(ctx)
 	if err != nil {
 		c.Fatalf("cannot stop reaper: %v", err)
 	}
 	plan.UnregisterSectionExtension(pairingstate.PairingField)
 }
 
-func (s *apiSuite) daemon(c *check.C) *Daemon {
+func (s *apiSuite) daemon(ctx context.Context, c *check.C) *Daemon {
+	region := trace.StartRegion(ctx, "apiSuite.daemon")
+	defer region.End()
 	if s.d != nil {
 		panic("called daemon() twice")
 	}
-	d, err := New(&Options{Dir: s.pebbleDir})
+	d, err := New(ctx, &Options{Dir: s.pebbleDir})
 	c.Assert(err, check.IsNil)
 	d.addRoutes()
 
@@ -96,6 +102,7 @@ func apiCmd(path string) *Command {
 }
 
 func (s *apiSuite) TestSysInfo(c *check.C) {
+	ctx := context.Background()
 	sysInfoCmd := apiCmd("/v1/system-info")
 	c.Assert(sysInfoCmd.GET, check.NotNil)
 	c.Check(sysInfoCmd.PUT, check.IsNil)
@@ -103,7 +110,7 @@ func (s *apiSuite) TestSysInfo(c *check.C) {
 
 	rec := httptest.NewRecorder()
 
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	d.Version = "42b1"
 	d.options.HTTPAddress = ":4000"
 	d.options.HTTPSAddress = ":4443"
@@ -113,7 +120,7 @@ func (s *apiSuite) TestSysInfo(c *check.C) {
 	state.Unlock()
 	c.Assert(err, check.IsNil)
 
-	sysInfoCmd.GET(sysInfoCmd, nil, nil).ServeHTTP(rec, nil)
+	sysInfoCmd.GET(sysInfoCmd, &http.Request{}, nil).ServeHTTP(rec, nil)
 	c.Check(rec.Code, check.Equals, 200)
 	c.Check(rec.Result().Header.Get("Content-Type"), check.Equals, "application/json")
 

@@ -17,6 +17,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"runtime/trace"
 
 	"gopkg.in/yaml.v3"
 
@@ -26,6 +27,8 @@ import (
 )
 
 func v1GetPlan(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetPlan")
+	defer traceTask.End()
 	format := r.URL.Query().Get("format")
 	if format != "yaml" {
 		return BadRequest("invalid format %q", format)
@@ -41,6 +44,8 @@ func v1GetPlan(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1PostLayers(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostLayers")
+	defer traceTask.End()
 	var payload struct {
 		Action  string `json:"action"`
 		Combine bool   `json:"combine"`

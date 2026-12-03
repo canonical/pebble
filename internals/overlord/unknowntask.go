@@ -15,12 +15,16 @@
 package overlord
 
 import (
+	"context"
 	"gopkg.in/tomb.v2"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/internals/overlord/state"
 )
 
-func handleUnknownTask(task *state.Task, tomb *tomb.Tomb) error {
+func handleUnknownTask(ctx context.Context, task *state.Task, tomb *tomb.Tomb) error {
+	region := trace.StartRegion(ctx, "handleUnknownTask")
+	defer region.End()
 	st := task.State()
 	st.Lock()
 	defer st.Unlock()

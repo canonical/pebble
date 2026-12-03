@@ -16,9 +16,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"regexp"
+	"runtime/trace"
 	"strings"
 	"unicode/utf8"
 
@@ -133,6 +135,8 @@ func (w *manfixer) flush() {
 }
 
 func (cmd cmdHelp) Execute(args []string) error {
+	_, traceTask := trace.NewTask(context.Background(), "cmdHelp.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}

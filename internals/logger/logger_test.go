@@ -16,8 +16,10 @@ package logger_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"runtime/trace"
 	"testing"
 	"time"
 
@@ -110,16 +112,23 @@ func (s *LogSuite) TestSetAppID(c *C) {
 }
 
 func (s *LogSuite) TestSetAppIDConcurrentWithSecurityLogging(c *C) {
+	ctx := context.Background()
 	defer logger.SetAppID("pebble")
 
-	var t tomb.Tomb
+	t, _ := tomb.WithContext(ctx)
 	t.Go(func() error {
+		ctx := t.Context(nil)
+		region := trace.StartRegion(ctx, "LogSuite.TestSetAppIDConcurrentWithSecurityLogging")
+		defer region.End()
 		for range 1000 {
 			logger.SetAppID("test-app")
 		}
 		return nil
 	})
 	t.Go(func() error {
+		ctx := t.Context(nil)
+		region := trace.StartRegion(ctx, "t.Go")
+		defer region.End()
 		for range 1000 {
 			logger.SecurityWarn(logger.SecuritySysShutdown, "", "")
 		}
@@ -129,8 +138,12 @@ func (s *LogSuite) TestSetAppIDConcurrentWithSecurityLogging(c *C) {
 }
 
 func (s *LogSuite) TestMockLoggerReadWriteThreadsafe(c *C) {
-	var t tomb.Tomb
+	ctx := context.Background()
+	t, _ := tomb.WithContext(ctx)
 	t.Go(func() error {
+		ctx := t.Context(nil)
+		region := trace.StartRegion(ctx, "LogSuite.TestMockLoggerReadWriteThreadsafe")
+		defer region.End()
 		for range 100 {
 			logger.Noticef("foo")
 			logger.Noticef("bar")

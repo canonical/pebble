@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/trace"
 	"sort"
 	"strconv"
 	"strings"
@@ -236,6 +237,8 @@ type payload struct {
 
 // Flush sends the buffered logs to the OpenTelemetry collector.
 func (c *Client) Flush(ctx context.Context) error {
+	region := trace.StartRegion(ctx, "Client.Flush")
+	defer region.End()
 	if len(c.entries) == 0 {
 		return nil // no-op
 	}
@@ -282,6 +285,8 @@ func (c *Client) Flush(ctx context.Context) error {
 }
 
 func (c *Client) sendBatch(ctx context.Context, payload payload) error {
+	region := trace.StartRegion(ctx, "Client.sendBatch")
+	defer region.End()
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("cannot marshal log batch: %v", err)

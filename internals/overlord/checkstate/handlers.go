@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/trace"
 	"time"
 
 	tombpkg "gopkg.in/tomb.v2"
@@ -27,7 +28,9 @@ import (
 	"github.com/canonical/pebble/internals/plan"
 )
 
-func (m *CheckManager) doPerformCheck(task *state.Task, tomb *tombpkg.Tomb) error {
+func (m *CheckManager) doPerformCheck(ctx context.Context, task *state.Task, tomb *tombpkg.Tomb) error {
+	region := trace.StartRegion(ctx, "CheckManager.doPerformCheck")
+	defer region.End()
 	m.state.Lock()
 	changeID := task.Change().ID()
 	var details checkDetails
@@ -52,7 +55,7 @@ func (m *CheckManager) doPerformCheck(task *state.Task, tomb *tombpkg.Tomb) erro
 
 	performCheck := func() (shouldExit bool, err error) {
 		//lint:ignore SA1012 providing a nil context to tomb.Context() is valid
-		err = runCheck(tomb.Context(nil), chk, config.Timeout.Value)
+		err = runCheck(ctx, chk, config.Timeout.Value)
 		if !tomb.Alive() {
 			return true, checkStopped(config.Name, task.Kind(), tomb.Err())
 		}
@@ -135,6 +138,8 @@ func (m *CheckManager) doPerformCheck(task *state.Task, tomb *tombpkg.Tomb) erro
 }
 
 func runCheck(ctx context.Context, chk checker, timeout time.Duration) error {
+	region := trace.StartRegion(ctx, "runCheck")
+	defer region.End()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -145,7 +150,9 @@ func runCheck(ctx context.Context, chk checker, timeout time.Duration) error {
 	return err
 }
 
-func (m *CheckManager) doRecoverCheck(task *state.Task, tomb *tombpkg.Tomb) error {
+func (m *CheckManager) doRecoverCheck(ctx context.Context, task *state.Task, tomb *tombpkg.Tomb) error {
+	region := trace.StartRegion(ctx, "CheckManager.doRecoverCheck")
+	defer region.End()
 	m.state.Lock()
 	changeID := task.Change().ID()
 	var details checkDetails
@@ -170,7 +177,7 @@ func (m *CheckManager) doRecoverCheck(task *state.Task, tomb *tombpkg.Tomb) erro
 
 	recoverCheck := func() (shouldExit bool, err error) {
 		//lint:ignore SA1012 providing a nil context to tomb.Context() is valid
-		err = runCheck(tomb.Context(nil), chk, config.Timeout.Value)
+		err = runCheck(ctx, chk, config.Timeout.Value)
 		if !tomb.Alive() {
 			return true, checkStopped(config.Name, task.Kind(), tomb.Err())
 		}

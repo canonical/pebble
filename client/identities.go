@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime/trace"
 )
 
 // Identity holds the configuration of a single identity.
@@ -72,8 +73,12 @@ type identitiesPayload struct {
 }
 
 // Identities returns a map of all identities in the system.
-func (client *Client) Identities(opts *IdentitiesOptions) (map[string]*Identity, error) {
-	resp, err := client.Requester().Do(context.Background(), &RequestOptions{
+func (client *Client) Identities(ctx context.Context, opts *IdentitiesOptions) (map[string]*Identity, error) {
+	ctx, traceTask := trace.NewTask(ctx, "Client.Identities")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.Identities")
+	defer region.End()
+	resp, err := client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "GET",
 		Path:   "/v1/identities",
@@ -96,34 +101,52 @@ func (client *Client) Identities(opts *IdentitiesOptions) (map[string]*Identity,
 
 // AddIdentities adds the given identities to the system. It's an error if any
 // of the named identities already exist.
-func (client *Client) AddIdentities(identities map[string]*Identity) error {
-	return client.postIdentities("add", identities)
+func (client *Client) AddIdentities(ctx context.Context, identities map[string]*Identity) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.AddIdentities")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.AddIdentities")
+	defer region.End()
+	return client.postIdentities(ctx, "add", identities)
 }
 
 // UpdateIdentities updates the given identities in the system. It's an error
 // if any of the named identities do not exist.
-func (client *Client) UpdateIdentities(identities map[string]*Identity) error {
-	return client.postIdentities("update", identities)
+func (client *Client) UpdateIdentities(ctx context.Context, identities map[string]*Identity) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.UpdateIdentities")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.UpdateIdentities")
+	defer region.End()
+	return client.postIdentities(ctx, "update", identities)
 }
 
 // ReplaceIdentities replaces the named identities in the system with the
 // given identities (adding those that don't exist), or removes them if the
 // map value is nil.
-func (client *Client) ReplaceIdentities(identities map[string]*Identity) error {
-	return client.postIdentities("replace", identities)
+func (client *Client) ReplaceIdentities(ctx context.Context, identities map[string]*Identity) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.ReplaceIdentities")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.ReplaceIdentities")
+	defer region.End()
+	return client.postIdentities(ctx, "replace", identities)
 }
 
 // RemoveIdentities removes the named identities from the system. It's an
 // error if any of the named identities do not exist.
-func (client *Client) RemoveIdentities(identityNames map[string]struct{}) error {
+func (client *Client) RemoveIdentities(ctx context.Context, identityNames map[string]struct{}) error {
+	ctx, traceTask := trace.NewTask(ctx, "Client.RemoveIdentities")
+	defer traceTask.End()
+	region := trace.StartRegion(ctx, "Client.RemoveIdentities")
+	defer region.End()
 	identities := make(map[string]*Identity, len(identityNames))
 	for name := range identityNames {
 		identities[name] = nil
 	}
-	return client.postIdentities("remove", identities)
+	return client.postIdentities(ctx, "remove", identities)
 }
 
-func (client *Client) postIdentities(action string, identities map[string]*Identity) error {
+func (client *Client) postIdentities(ctx context.Context, action string, identities map[string]*Identity) error {
+	region := trace.StartRegion(ctx, "Client.postIdentities")
+	defer region.End()
 	payload := identitiesPayload{
 		Action:     action,
 		Identities: identities,
@@ -132,7 +155,7 @@ func (client *Client) postIdentities(action string, identities map[string]*Ident
 	if err != nil {
 		return fmt.Errorf("cannot marshal identities payload: %w", err)
 	}
-	_, err = client.Requester().Do(context.Background(), &RequestOptions{
+	_, err = client.Requester(ctx).Do(ctx, &RequestOptions{
 		Type:   SyncRequest,
 		Method: "POST",
 		Path:   "/v1/identities",

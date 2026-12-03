@@ -46,11 +46,12 @@ func setupChanges(st *state.State) []string {
 }
 
 func (s *apiSuite) TestStateChangesDefaultToInProgress(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	setupChanges(st)
@@ -75,11 +76,12 @@ func (s *apiSuite) TestStateChangesDefaultToInProgress(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangesInProgress(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	setupChanges(st)
@@ -104,11 +106,12 @@ func (s *apiSuite) TestStateChangesInProgress(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangesAll(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	setupChanges(st)
@@ -133,11 +136,12 @@ func (s *apiSuite) TestStateChangesAll(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangesReady(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	setupChanges(st)
@@ -161,11 +165,12 @@ func (s *apiSuite) TestStateChangesReady(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangesForServiceName(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	setupChanges(st)
@@ -192,11 +197,12 @@ func (s *apiSuite) TestStateChangesForServiceName(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChange(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	ids := setupChanges(st)
@@ -261,6 +267,7 @@ func (s *apiSuite) TestStateChange(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangeAbort(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
@@ -271,7 +278,7 @@ func (s *apiSuite) TestStateChangeAbort(c *check.C) {
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	ids := setupChanges(st)
@@ -334,11 +341,12 @@ func (s *apiSuite) TestStateChangeAbort(c *check.C) {
 }
 
 func (s *apiSuite) TestStateChangeAbortIsReady(c *check.C) {
+	ctx := context.Background()
 	restore := state.FakeTime(time.Date(2016, 4, 21, 1, 2, 3, 0, time.UTC))
 	defer restore()
 
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	ids := setupChanges(st)
@@ -372,7 +380,8 @@ func (s *apiSuite) TestStateChangeAbortIsReady(c *check.C) {
 }
 
 func (s *apiSuite) TestWaitChangeNotFound(c *check.C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 	req, err := http.NewRequest("GET", "/v1/changes/x/wait", nil)
 	c.Assert(err, check.IsNil)
 	rsp := v1GetChangeWait(apiCmd("/v1/changes/{id}/wait"), req, nil).(*resp)
@@ -446,7 +455,7 @@ func (s *apiSuite) TestWaitChangeTimeoutCancel(c *check.C) {
 
 func (s *apiSuite) testWaitChange(ctx context.Context, c *check.C, query string, markReady func(st *state.State, change *state.Change)) (*httptest.ResponseRecorder, *resp, string) {
 	// Setup
-	d := s.daemon(c)
+	d := s.daemon(ctx, c)
 	st := d.overlord.State()
 	st.Lock()
 	change := st.NewChange("exec", "Exec")

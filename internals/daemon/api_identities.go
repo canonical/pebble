@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/trace"
 
 	"github.com/canonical/pebble/internals/logger"
 	"github.com/canonical/pebble/internals/overlord/identities"
@@ -110,6 +111,8 @@ func identityFromAPI(ai *apiIdentity, name string) (*identities.Identity, error)
 }
 
 func v1GetIdentities(c *Command, r *http.Request, _ *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1GetIdentities")
+	defer traceTask.End()
 	st := c.d.overlord.State()
 	st.Lock()
 	defer st.Unlock()
@@ -125,6 +128,8 @@ func v1GetIdentities(c *Command, r *http.Request, _ *UserState) Response {
 }
 
 func v1PostIdentities(c *Command, r *http.Request, user *UserState) Response {
+	_, traceTask := trace.NewTask(r.Context(), "v1PostIdentities")
+	defer traceTask.End()
 	var payload struct {
 		Action     string                  `json:"action"`
 		Identities map[string]*apiIdentity `json:"identities"`

@@ -15,6 +15,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,6 +32,7 @@ import (
 )
 
 func (s *apiSuite) TestChecksGet(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, `
 checks:
     chk1:
@@ -50,7 +52,7 @@ checks:
         exec:
             command: sleep x
 `)
-	s.daemon(c)
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	// Request with no filters.
@@ -112,7 +114,8 @@ checks:
 }
 
 func (s *apiSuite) TestChecksGetInvalidLevel(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	rsp, body := s.getChecks(c, "?level=foo")
@@ -125,7 +128,8 @@ func (s *apiSuite) TestChecksGetInvalidLevel(c *C) {
 }
 
 func (s *apiSuite) TestChecksEmpty(c *C) {
-	s.daemon(c)
+	ctx := context.Background()
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	rsp, body := s.getChecks(c, "")
@@ -164,6 +168,7 @@ func (s *apiSuite) getChecks(c *C, query string) (*resp, map[string]any) {
 }
 
 func (s *apiSuite) TestChecksPost(c *C) {
+	ctx := context.Background()
 	logBuf, restore := logger.MockLogger("")
 	defer restore()
 
@@ -188,7 +193,7 @@ checks:
         exec:
             command: sleep x
 `)
-	s.daemon(c)
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	start := time.Now()
@@ -236,6 +241,7 @@ func (s *apiSuite) postChecks(c *C, body string) *resp {
 }
 
 func (s *apiSuite) TestChecksPostNoChange(c *C) {
+	ctx := context.Background()
 	writeTestLayer(s.pebbleDir, `
 checks:
     chk1:
@@ -245,7 +251,7 @@ checks:
         exec:
             command: sleep 0.1
 `)
-	s.daemon(c)
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	// Try to stop a check that's already stopped (disabled)
@@ -270,6 +276,7 @@ checks:
 }
 
 func (s *apiSuite) TestPostChecksRefresh(c *C) {
+	ctx := context.Background()
 	checksYAML := `
 checks:
     chk1:
@@ -283,7 +290,7 @@ checks:
 	checkCommand := fmt.Sprintf("touch %s", donePath)
 	checksYAML = strings.Replace(checksYAML, "{{.CheckCommand}}", checkCommand, -1)
 	writeTestLayer(s.pebbleDir, checksYAML)
-	s.daemon(c)
+	s.daemon(ctx, c)
 	s.startOverlord()
 
 	start := time.Now()

@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"runtime/trace"
 
 	"github.com/canonical/go-flags"
 
@@ -64,6 +66,8 @@ type healthResult struct {
 }
 
 func (cmd *cmdHealth) Execute(args []string) error {
+	ctx, traceTask := trace.NewTask(context.Background(), "cmdHealth.Execute")
+	defer traceTask.End()
 	if len(args) > 0 {
 		return ErrExtraArgs
 	}
@@ -72,7 +76,7 @@ func (cmd *cmdHealth) Execute(args []string) error {
 		Level: client.CheckLevel(cmd.Level),
 		Names: cmd.Positional.Checks,
 	}
-	health, err := cmd.client.Health(&opts)
+	health, err := cmd.client.Health(ctx, &opts)
 	if err != nil {
 		return err
 	}
