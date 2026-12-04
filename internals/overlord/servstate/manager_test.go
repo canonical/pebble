@@ -185,6 +185,9 @@ func (s *S) TearDownTest(c *C) {
 
 	// General test cleanup
 	s.BaseTest.TearDownTest(c)
+	if s.manager != nil {
+		s.manager.Stop()
+	}
 	s.runner.Stop()
 	err := reaper.Stop()
 	if err != nil {
