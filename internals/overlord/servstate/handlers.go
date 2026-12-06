@@ -649,9 +649,12 @@ func calculateNextBackoff(config *plan.Service, current time.Duration) time.Dura
 		return config.BackoffLimit.Value
 	}
 	// Multiply current time by backoff factor. If it has exceeded the limit, clamp it.
+	// Compare before converting to a Duration, which would overflow for a large factor.
 	nextSeconds := current.Seconds() * config.BackoffFactor.Value
-	next := min(time.Duration(nextSeconds*float64(time.Second)), config.BackoffLimit.Value)
-	return next
+	if nextSeconds >= config.BackoffLimit.Value.Seconds() {
+		return config.BackoffLimit.Value
+	}
+	return time.Duration(nextSeconds * float64(time.Second))
 }
 
 // getJitter returns a randomized time jitter amount from 0-10% of the duration.
