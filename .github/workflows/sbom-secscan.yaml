@@ -66,6 +66,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release-tag }}
+        # TODO: Failing due to missing `zip` binary. Use `python3 -m
+        # zipfile`, or upload artifacts directly (no archive).
         run: |
           set -eu
           (cd secscan-report-upload-snap && zip -r ../secscan-report.zip .)
