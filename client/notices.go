@@ -193,7 +193,7 @@ func (client *Client) Notice(id string) (*Notice, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonNoticeToNotice(jn), nil
+	return jsonNoticeToNotice(jn)
 }
 
 // Notices returns a list of notices that match the filters given in opts,
@@ -214,7 +214,7 @@ func (client *Client) Notices(opts *NoticesOptions) ([]*Notice, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonNoticesToNotices(jns), err
+	return jsonNoticesToNotices(jns)
 }
 
 // WaitNotices returns a list of notices that match the filters given in opts,
@@ -242,7 +242,7 @@ func (client *Client) WaitNotices(ctx context.Context, serverTimeout time.Durati
 	if err != nil {
 		return nil, err
 	}
-	return jsonNoticesToNotices(jns), err
+	return jsonNoticesToNotices(jns)
 }
 
 func makeNoticesQuery(opts *NoticesOptions) url.Values {
@@ -268,17 +268,33 @@ func makeNoticesQuery(opts *NoticesOptions) url.Values {
 	return query
 }
 
-func jsonNoticesToNotices(jns []*jsonNotice) []*Notice {
+func jsonNoticesToNotices(jns []*jsonNotice) ([]*Notice, error) {
 	ns := make([]*Notice, len(jns))
 	for i, jn := range jns {
-		ns[i] = jsonNoticeToNotice(jn)
+		n, err := jsonNoticeToNotice(jn)
+		if err != nil {
+			return nil, err
+		}
+		ns[i] = n
 	}
-	return ns
+	return ns, nil
 }
 
-func jsonNoticeToNotice(jn *jsonNotice) *Notice {
+func jsonNoticeToNotice(jn *jsonNotice) (*Notice, error) {
 	n := &jn.Notice
-	n.ExpireAfter, _ = time.ParseDuration(jn.ExpireAfter)
-	n.RepeatAfter, _ = time.ParseDuration(jn.RepeatAfter)
-	return n
+	if jn.ExpireAfter != "" {
+		d, err := time.ParseDuration(jn.ExpireAfter)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse notice expire-after %q: %w", jn.ExpireAfter, err)
+		}
+		n.ExpireAfter = d
+	}
+	if jn.RepeatAfter != "" {
+		d, err := time.ParseDuration(jn.RepeatAfter)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse notice repeat-after %q: %w", jn.RepeatAfter, err)
+		}
+		n.RepeatAfter = d
+	}
+	return n, nil
 }

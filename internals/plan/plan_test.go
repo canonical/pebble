@@ -975,6 +975,26 @@ var planTests = []planTest{{
 				tcp: {}
 `},
 }, {
+	summary: "TCP check port must not be negative",
+	error:   `plan tcp check "chk2" port must be between 1 and 65535, not -1`,
+	input: []string{`
+		checks:
+			chk2:
+				override: replace
+				tcp:
+					port: -1
+`},
+}, {
+	summary: "TCP check port must not be above 65535",
+	error:   `plan tcp check "chk2" port must be between 1 and 65535, not 65536`,
+	input: []string{`
+		checks:
+			chk2:
+				override: replace
+				tcp:
+					port: 65536
+`},
+}, {
 	summary: "Exec check requires command field",
 	error:   `plan must set "command" for exec check "chk3"`,
 	input: []string{`
@@ -2582,6 +2602,30 @@ func (s *S) TestCheckNonPositiveDurations(c *C) {
 		`, test.field, test.duration)))
 		c.Assert(err, ErrorMatches, test.error)
 	}
+}
+
+func (s *S) TestCheckNegativeThreshold(c *C) {
+	_, err := plan.ParseLayer(1, "layer-1", reindent(`
+		checks:
+			check:
+				override: replace
+				threshold: -1
+		`))
+	c.Assert(err, ErrorMatches, `plan check "check" threshold must not be negative`)
+
+	// Zero means "use the default", so it stays valid.
+	layer, err := plan.ParseLayer(1, "layer-1", reindent(`
+		checks:
+			check:
+				override: replace
+				threshold: 0
+				exec:
+					command: echo
+		`))
+	c.Assert(err, IsNil)
+	combined, err := plan.CombineLayers(layer)
+	c.Assert(err, IsNil)
+	c.Assert(combined.Checks["check"].Threshold, Equals, 3)
 }
 
 func (s *S) TestHTTPCheckHostHeader(c *C) {

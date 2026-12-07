@@ -575,23 +575,26 @@ func (d *Daemon) Start() error {
 
 	d.overlord.Loop()
 
+	// Subsequent calls to d.tomb.Go must happen from within a goroutine already
+	// tracked by the tomb, otherwise they may race with the tomb dying (which
+	// causes a panic).
 	d.tomb.Go(func() error {
+		if d.httpListener != nil {
+			// Start additional HTTP API
+			d.tomb.Go(func() error {
+				err := d.serve.Serve(d.httpListener)
+				if err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
+					return err
+				}
+				return nil
+			})
+		}
+
 		if err := d.serve.Serve(d.generalListener); err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
 			return err
 		}
 		return nil
 	})
-
-	if d.httpListener != nil {
-		// Start additional HTTP API
-		d.tomb.Go(func() error {
-			err := d.serve.Serve(d.httpListener)
-			if err != http.ErrServerClosed && d.tomb.Err() == tomb.ErrStillAlive {
-				return err
-			}
-			return nil
-		})
-	}
 
 	// notify systemd that we are ready
 	systemdSdNotify("READY=1")
