@@ -1,16 +1,27 @@
 clients:
-  sbom:
-      service_url: https://sbom-request.canonical.com
-      department: charm_engineering
-      email: ben.hoyt@canonical.com
-      team: charm_tech
-  secscan: {}
+  - name: 'pebble'
+    type: 'source'
+    target: 'https://github.com/canonical/pebble'
+    version: ''
+    path: '.'
+    recursive: true
 
 artifacts:
   - name: 'pebble'
     type: 'snap'
-    channel: 'fips/edge'
+    # The release.yml workflow publishes the release build to
+    # latest/candidate before this scan runs. If `channel` is unset,
+    # `snap download` defaults to latest/stable (the previous release).
+    # For FIPS releases the sbom-secscan workflow rewrites this to
+    # fips/candidate (FIPS builds publish to the fips track instead).
+    channel: 'latest/candidate'
+    # SEC0025 identification parameters (labels only). Passed to secscan
+    # for the SSDLC scan registry. These don't affect what's downloaded
+    # or scanned, but `channel` must match the risk of the artifact's
+    # `channel` above.
     ssdlc_params:
         name: 'pebble'
-        version: ''  # auto-detect
-        channel: 'edge'
+        # Snap revision (auto-detected from the artifact filename)
+        version: ''
+        # Risk only, no track
+        channel: 'candidate'
