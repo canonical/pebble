@@ -42,6 +42,16 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # FIPS releases publish to (and are scanned from) the 'fips' track
+      # rather than 'latest' (see snap.yml's DEFAULT_TRACK), so for a '-fips'
+      # release tag rewrite the manifest channel before scanning.
+      - name: Scan the FIPS track for FIPS releases
+        if: steps.check.outputs.exists != 'true' && endsWith(inputs.release-tag, '-fips')
+        run: |
+          set -eu
+          sed -i "s|channel: 'latest/candidate'|channel: 'fips/candidate'|" .github/.sbomber-manifest-snap.yaml
+          grep -q "channel: 'fips/candidate'" .github/.sbomber-manifest-snap.yaml
+
       - name: sbomber
         if: steps.check.outputs.exists != 'true'
         uses: canonical/sbomber/.github/actions/run@cf7a76e810497ec932e8285b2c9d6b373d225e79  # main -- the sbomber-ref input below should match
@@ -68,5 +78,8 @@ jobs:
           TAG: ${{ inputs.release-tag }}
         run: |
           set -eu
+          # Fail if either report is missing rather than attach a partial
+          # archive, which the idempotency check above would treat as done.
+          ls secscan-report-upload-snap/pebble-*.sbom.json secscan-report-upload-snap/pebble-*.secscan.html > /dev/null
           (cd secscan-report-upload-snap && tar -czf ../secscan-report.tar.gz .)
           gh release upload "$TAG" secscan-report.tar.gz
