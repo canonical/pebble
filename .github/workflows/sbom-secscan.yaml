@@ -70,5 +70,5 @@ jobs:
         # zipfile`, or upload artifacts directly (no archive).
         run: |
           set -eu
-          (cd secscan-report-upload-snap && zip -r ../secscan-report.zip .)
-          gh release upload "$TAG" secscan-report.zip
+          (cd secscan-report-upload-snap && tar -czf ../secscan-report.tar.gz .)
+          gh release upload "$TAG" secscan-report.tar.gz
