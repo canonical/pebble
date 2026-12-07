@@ -35,12 +35,22 @@ jobs:
           TAG: ${{ inputs.release-tag }}
         run: |
           set -eu
-          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "secscan-report.zip"; then
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "secscan-report.tar.gz"; then
             echo "Secscan report already attached to release $TAG, skipping."
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # FIPS releases publish to (and are scanned from) the 'fips' track
+      # rather than 'latest' (see snap.yml's DEFAULT_TRACK), so for a '-fips'
+      # release tag rewrite the manifest channel before scanning.
+      - name: Scan the FIPS track for FIPS releases
+        if: steps.check.outputs.exists != 'true' && endsWith(inputs.release-tag, '-fips')
+        run: |
+          set -eu
+          sed -i "s|channel: 'latest/candidate'|channel: 'fips/candidate'|" .github/.sbomber-manifest-snap.yaml
+          grep -q "channel: 'fips/candidate'" .github/.sbomber-manifest-snap.yaml
 
       - name: sbomber
         if: steps.check.outputs.exists != 'true'
@@ -50,10 +60,10 @@ jobs:
           artifact-name: secscan-report-upload-snap
           sbomber-ref: cf7a76e810497ec932e8285b2c9d6b373d225e79  # should match the ref in 'uses' above
 
-      # sbomber uploads its report as an Actions artifact (named above), but
-      # doesn't tell us its on-disk path, so download that artifact back
-      # down (it's available within the same workflow run) and re-zip it for
-      # upload to the release.
+      # sbomber uploads its report as an Actions artifact (named above),
+      # but doesn't tell us its on-disk path, so download that artifact
+      # back down (it's available within the same workflow run) and
+      # archive it as a tarball for upload to the release.
       - name: Download secscan report artifact
         if: steps.check.outputs.exists != 'true' && inputs.release-tag != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
@@ -68,5 +78,8 @@ jobs:
           TAG: ${{ inputs.release-tag }}
         run: |
           set -eu
-          (cd secscan-report-upload-snap && zip -r ../secscan-report.zip .)
-          gh release upload "$TAG" secscan-report.zip
+          # Fail if either report is missing rather than attach a partial
+          # archive, which the idempotency check above would treat as done.
+          ls secscan-report-upload-snap/pebble-*.sbom.json secscan-report-upload-snap/pebble-*.secscan.html > /dev/null
+          (cd secscan-report-upload-snap && tar -czf ../secscan-report.tar.gz .)
+          gh release upload "$TAG" secscan-report.tar.gz

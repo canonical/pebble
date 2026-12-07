@@ -284,7 +284,7 @@ Release the `master` branch first, then the `fips` branch. The [Release](https:/
 
 Do this after you've published the main release.
 
-1. Run the [Release](https://github.com/canonical/pebble/actions/workflows/release.yml) workflow again with the same version tag, for example `v1.27.0`, this time checking the `fips` checkbox. It merges that tag into `fips` and bumps the version to `v1.27.0-fips`.
+1. Run the [Release](https://github.com/canonical/pebble/actions/workflows/release.yml) workflow again with the same version tag, for example `v1.27.0`, this time checking the `fips` checkbox. Leave the branch dropdown on the default (`master`). The `fips` checkbox is what merges the tag into `fips` and bumps the version to `v1.27.0-fips`; the workflow copies on the `fips` branch never run for releases.
 2. Review the pull request it opens carefully. AI resolves the merge conflicts for you, so check each resolution, especially anything touching TLS or crypto. Then approve the CI actions to run and approve the pull request. Don't merge it yourself -- auto-merge is already enabled, and the release workflow carries on as soon as it merges.
 3. Follow steps 3 to 6 above to publish the `v1.27.0-fips` draft release.
 
