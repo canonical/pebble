@@ -14,11 +14,11 @@ artifacts:
     # latest/candidate before this scan runs. If `channel` is unset,
     # `snap download` defaults to latest/stable (the previous release).
     channel: 'latest/candidate'
+    # SEC0025 identification parameters (labels only). Passed to secscan
+    # for the SSDLC scan registry. These do not affect what is
+    # downloaded or scanned, and must be manually kept in sync with the
+    # artifact fields above.
     ssdlc_params:
-      # SEC0025 identification parameters (labels only). Passed to
-      # secscan for the SSDLC scan registry. These do not affect what is
-      # downloaded or scanned, and must be manually kept in sync with
-      # the artifact fields above.
         name: 'pebble'
         # Snap revision (auto-detected from the artifact filename)
         version: ''
