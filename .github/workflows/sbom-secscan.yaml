@@ -35,7 +35,7 @@ jobs:
           TAG: ${{ inputs.release-tag }}
         run: |
           set -eu
-          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "secscan-report.zip"; then
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "secscan-report.tar.gz"; then
             echo "Secscan report already attached to release $TAG, skipping."
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
@@ -50,10 +50,10 @@ jobs:
           artifact-name: secscan-report-upload-snap
           sbomber-ref: cf7a76e810497ec932e8285b2c9d6b373d225e79  # should match the ref in 'uses' above
 
-      # sbomber uploads its report as an Actions artifact (named above), but
-      # doesn't tell us its on-disk path, so download that artifact back
-      # down (it's available within the same workflow run) and re-zip it for
-      # upload to the release.
+      # sbomber uploads its report as an Actions artifact (named above),
+      # but doesn't tell us its on-disk path, so download that artifact
+      # back down (it's available within the same workflow run) and
+      # archive it as a tarball for upload to the release.
       - name: Download secscan report artifact
         if: steps.check.outputs.exists != 'true' && inputs.release-tag != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
