@@ -1,10 +1,11 @@
 clients:
-  - name: 'pebble'
-    type: 'source'
-    target: 'https://github.com/canonical/pebble'
-    version: ''
-    path: '.'
-    recursive: true
+  sbom:
+      service_url: https://sbom-request.canonical.com
+      department: charm_engineering
+      email: ben.hoyt@canonical.com
+      team: charm_collection
+  # enabled with defaults (trivy scanner)
+  secscan: {}
 
 artifacts:
   - name: 'pebble'
