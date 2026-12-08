@@ -51,6 +51,10 @@ func (s *gathererSuite) TestGatherer(c *C) {
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
+	defer func() {
+		_ = testSvc.stop()
+		g.Stop()
+	}()
 	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
 
 	testSvc.writeLog("log line #1")
@@ -128,6 +132,10 @@ func (s *gathererSuite) TestGathererTimeout(c *C) {
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
+	defer func() {
+		_ = testSvc.stop()
+		g.Stop()
+	}()
 	g.ServiceStarted(testSvc.config, testSvc.ringBuffer)
 
 	testSvc.writeLog("log line #1")
@@ -215,6 +223,10 @@ func (s *gathererSuite) TestRetryLoki(c *C) {
 	defer g.Stop()
 
 	testSvc := newTestService("svc1")
+	defer func() {
+		_ = testSvc.stop()
+		g.Stop()
+	}()
 	g.PlanChanged(&plan.Plan{
 		Services: map[string]*plan.Service{
 			"svc1": testSvc.config,

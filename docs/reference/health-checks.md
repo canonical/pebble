@@ -46,7 +46,7 @@ checks:
         # Only one of "http", "tcp", or "exec" may be specified.
         exec:
             # Required
-            command: <commmand>
+            command: <command>
             # Optional
             service-context: <service-name>
             # Optional

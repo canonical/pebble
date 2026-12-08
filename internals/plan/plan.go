@@ -913,6 +913,21 @@ func (layer *Layer) Validate() error {
 				Message: fmt.Sprintf("plan service %q backoff-factor must be 1.0 or greater, not %g", name, service.BackoffFactor.Value),
 			}
 		}
+		if service.BackoffDelay.IsSet && service.BackoffDelay.Value < 0 {
+			return &FormatError{
+				Message: fmt.Sprintf("plan service %q backoff-delay must not be negative", name),
+			}
+		}
+		if service.BackoffLimit.IsSet && service.BackoffLimit.Value < 0 {
+			return &FormatError{
+				Message: fmt.Sprintf("plan service %q backoff-limit must not be negative", name),
+			}
+		}
+		if service.KillDelay.IsSet && service.KillDelay.Value < 0 {
+			return &FormatError{
+				Message: fmt.Sprintf("plan service %q kill-delay must not be negative", name),
+			}
+		}
 	}
 
 	for name, check := range layer.Checks {
@@ -954,6 +969,11 @@ func (layer *Layer) Validate() error {
 		if check.Timeout.IsSet && check.Timeout.Value < 0 {
 			return &FormatError{
 				Message: fmt.Sprintf("plan check %q timeout must not be negative", name),
+			}
+		}
+		if check.Threshold < 0 {
+			return &FormatError{
+				Message: fmt.Sprintf("plan check %q threshold must not be negative", name),
 			}
 		}
 
@@ -1057,6 +1077,11 @@ func (p *Plan) Validate() error {
 			if check.TCP.Port == 0 {
 				return &FormatError{
 					Message: fmt.Sprintf(`plan must set "port" for tcp check %q`, name),
+				}
+			}
+			if check.TCP.Port < 0 || check.TCP.Port > 65535 {
+				return &FormatError{
+					Message: fmt.Sprintf(`plan tcp check %q port must be between 1 and 65535, not %d`, name, check.TCP.Port),
 				}
 			}
 			numTypes++

@@ -68,6 +68,9 @@ type pullerGroup struct {
 	// Mutex for pullers map
 	mu sync.RWMutex
 
+	// New pullers are sent on this channel to be tracked by the tomb.
+	trackCh chan *logPuller
+
 	tomb tomb.Tomb
 }
 
@@ -75,14 +78,26 @@ func newPullerGroup(targetName string) *pullerGroup {
 	pg := &pullerGroup{
 		targetName: targetName,
 		pullers:    map[string]*logPuller{},
+		trackCh:    make(chan *logPuller),
 	}
 	// This goroutine lives for the lifetime of the pullerGroup. This is so that,
 	// if needed, we can safely remove all pullers and then add more, without
 	// causing a panic (tombs can't be reused once all the tracked goroutines
 	// have finished).
+	//
+	// It is also responsible for tracking new pullers in the tomb: calling
+	// pg.tomb.Go from outside a goroutine tracked by the tomb could panic if all
+	// tracked goroutines have already finished. Doing it from this goroutine
+	// guarantees the tomb is still alive.
 	pg.tomb.Go(func() error {
-		<-pg.tomb.Dying()
-		return nil
+		for {
+			select {
+			case <-pg.tomb.Dying():
+				return nil
+			case lp := <-pg.trackCh:
+				pg.tomb.Go(lp.tomb.Wait)
+			}
+		}
 	})
 
 	return pg
@@ -103,7 +118,17 @@ func (pg *pullerGroup) Add(serviceName string, buffer *servicelog.RingBuffer, en
 		entryCh:  entryCh,
 	}
 	lp.tomb.Go(lp.loop)
-	pg.tomb.Go(lp.tomb.Wait)
+
+	select {
+	case pg.trackCh <- lp:
+	case <-pg.tomb.Dying():
+		// The group is shutting down, so don't add any new pullers.
+		lp.tomb.Kill(nil)
+		if err := lp.tomb.Wait(); err != nil {
+			logger.Noticef("Error from log puller: %v", err)
+		}
+		return
+	}
 
 	pg.pullers[serviceName] = lp
 }

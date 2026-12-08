@@ -494,6 +494,36 @@ var planTests = []planTest{{
 				backoff-delay: foo
 	`},
 }, {
+	summary: `Negative backoff-delay`,
+	error:   `plan service "svc1" backoff-delay must not be negative`,
+	input: []string{`
+		services:
+			"svc1":
+				override: replace
+				command: cmd
+				backoff-delay: -1s
+	`},
+}, {
+	summary: `Negative backoff-limit`,
+	error:   `plan service "svc1" backoff-limit must not be negative`,
+	input: []string{`
+		services:
+			"svc1":
+				override: replace
+				command: cmd
+				backoff-limit: -1s
+	`},
+}, {
+	summary: `Negative kill-delay`,
+	error:   `plan service "svc1" kill-delay must not be negative`,
+	input: []string{`
+		services:
+			"svc1":
+				override: replace
+				command: cmd
+				kill-delay: -1s
+	`},
+}, {
 	summary: `Zero backoff-factor`,
 	error:   `plan service "svc1" backoff-factor must be 1.0 or greater, not 0`,
 	input: []string{`
@@ -958,6 +988,26 @@ var planTests = []planTest{{
 			chk2:
 				override: replace
 				tcp: {}
+`},
+}, {
+	summary: "TCP check port must not be negative",
+	error:   `plan tcp check "chk2" port must be between 1 and 65535, not -1`,
+	input: []string{`
+		checks:
+			chk2:
+				override: replace
+				tcp:
+					port: -1
+`},
+}, {
+	summary: "TCP check port must not be above 65535",
+	error:   `plan tcp check "chk2" port must be between 1 and 65535, not 65536`,
+	input: []string{`
+		checks:
+			chk2:
+				override: replace
+				tcp:
+					port: 65536
 `},
 }, {
 	summary: "Exec check requires command field",
@@ -2567,6 +2617,30 @@ func (s *S) TestCheckNonPositiveDurations(c *C) {
 		`, test.field, test.duration)))
 		c.Assert(err, ErrorMatches, test.error)
 	}
+}
+
+func (s *S) TestCheckNegativeThreshold(c *C) {
+	_, err := plan.ParseLayer(1, "layer-1", reindent(`
+		checks:
+			check:
+				override: replace
+				threshold: -1
+		`))
+	c.Assert(err, ErrorMatches, `plan check "check" threshold must not be negative`)
+
+	// Zero means "use the default", so it stays valid.
+	layer, err := plan.ParseLayer(1, "layer-1", reindent(`
+		checks:
+			check:
+				override: replace
+				threshold: 0
+				exec:
+					command: echo
+		`))
+	c.Assert(err, IsNil)
+	combined, err := plan.CombineLayers(layer)
+	c.Assert(err, IsNil)
+	c.Assert(combined.Checks["check"].Threshold, Equals, 3)
 }
 
 func (s *S) TestHTTPCheckHostHeader(c *C) {
