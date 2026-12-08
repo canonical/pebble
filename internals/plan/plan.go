@@ -1272,6 +1272,11 @@ func createLanes(names []string, services map[string]*Service) ([][]string, erro
 		}
 		lanes[lane] = append(lanes[lane], name)
 	}
+	if len(lanes) == 0 {
+		// Preserve the existing behaviour of always returning at least one
+		// (possibly empty) lane, even when there are no services to order.
+		lanes = [][]string{nil}
+	}
 	return lanes, nil
 }
 

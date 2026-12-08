@@ -2234,6 +2234,22 @@ func (s *S) TestStartStopOrderMultipleLanesRandomOrder(c *C) {
 	c.Assert(lanes[2], DeepEquals, []string{"srv3"})
 }
 
+// TestStartStopOrderEmpty checks that ordering an empty set of services
+// still returns a single (empty) lane rather than no lanes at all, since
+// callers such as servstate.Replan rely on this when there is nothing to
+// start or stop.
+func (s *S) TestStartStopOrderEmpty(c *C) {
+	p := plan.Plan{Services: map[string]*plan.Service{}}
+
+	lanes, err := p.StartOrder(nil)
+	c.Assert(err, IsNil)
+	c.Assert(lanes, DeepEquals, [][]string{nil})
+
+	lanes, err = p.StopOrder(nil)
+	c.Assert(err, IsNil)
+	c.Assert(lanes, DeepEquals, [][]string{nil})
+}
+
 // TestStartStopOrderTransitiveRequiresSameLane is a regression test for
 // https://github.com/canonical/pebble/issues/1196: a service must share a
 // lane with a transitive (not just direct) requirement, so that a failure
