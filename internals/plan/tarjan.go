@@ -30,12 +30,19 @@ import (
 	"sort"
 )
 
-func tarjanSort(successors map[string][]string) [][]string {
-	// http://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
+// tarjanSort returns the strongly connected components, sorted by successors and
+// additionally sorted into disjoint-sets.
+func tarjanSort(successors map[string][]string) [][][]string {
+	// This uses Tarjan's SCC algorithm:
+	// - http://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
+	// In addition it uses Tarjan and van Leeuwen's path splitting algorithm for sorting
+	// SCCs into disjoint-sets.
+	// - https://en.wikipedia.org/wiki/Disjoint-set_data_structure#Finding_set_representatives
 	data := &tarjanData{
 		successors: successors,
 		nodes:      make([]tarjanNode, 0, len(successors)),
 		index:      make(map[string]int, len(successors)),
+		weak:       make(map[string]string, len(successors)),
 	}
 
 	// Stabilize iteration through successors map to prevent
@@ -52,13 +59,12 @@ func tarjanSort(successors map[string][]string) [][]string {
 		}
 	}
 
-	// Sort connected components to stabilize the algorithm.
+	// Sort nodes within each strongly connected component to stabilize the output.
 	for _, ids := range data.output {
-		if len(ids) > 1 {
-			sort.Sort(idList(ids))
-		}
+		sort.Sort(idList(ids))
 	}
-	return data.output
+
+	return data.graphs()
 }
 
 type tarjanData struct {
@@ -68,6 +74,7 @@ type tarjanData struct {
 	nodes []tarjanNode
 	stack []string
 	index map[string]int
+	weak  map[string]string
 }
 
 type tarjanNode struct {
@@ -76,6 +83,64 @@ type tarjanNode struct {
 }
 
 type idList []string
+
+// weakFind returns the representative of id's weakly connected component
+// using Tarjan and van Leeuwen's disjoint-set path splitting algorithm.
+func (data *tarjanData) weakFind(x string) string {
+	for {
+		parent, ok := data.weak[x]
+		if !ok {
+			data.weak[x] = x
+			return x
+		} else if parent == x {
+			return x
+		}
+		x, data.weak[x] = parent, data.weak[parent]
+	}
+}
+
+// weakUnion joins the weakly connected components containing a and b.
+func (data *tarjanData) weakUnion(a, b string) {
+	a = data.weakFind(a)
+	b = data.weakFind(b)
+	if a != b {
+		data.weak[b] = a
+	}
+}
+
+// graphs groups the strongly connected components by weak connectivity,
+// retaining the dependency order of the SCCs within each graph.
+func (data *tarjanData) graphs() [][][]string {
+	graphIndexes := make(map[string]int)
+	var graphs [][][]string
+	for _, scc := range data.output {
+		root := data.weakFind(scc[0])
+		graphIndex, ok := graphIndexes[root]
+		if !ok {
+			graphIndex = len(graphs)
+			graphIndexes[root] = graphIndex
+			graphs = append(graphs, nil)
+		}
+		graphs[graphIndex] = append(graphs[graphIndex], scc)
+	}
+
+	// The order of independent graphs is not significant, but stabilize it.
+	sort.Slice(graphs, func(i, j int) bool {
+		return firstGraphID(graphs[i]) < firstGraphID(graphs[j])
+	})
+	return graphs
+}
+
+// firstGraphID returns the first node ID in a graph whose SCCs have sorted IDs.
+func firstGraphID(graph [][]string) string {
+	first := graph[0][0]
+	for _, scc := range graph[1:] {
+		if scc[0] < first {
+			first = scc[0]
+		}
+	}
+	return first
+}
 
 func (l idList) Len() int           { return len(l) }
 func (l idList) Swap(i, j int)      { l[i], l[j] = l[j], l[i] }
@@ -86,9 +151,14 @@ func (data *tarjanData) strongConnect(id string) *tarjanNode {
 	data.index[id] = index
 	data.stack = append(data.stack, id)
 	data.nodes = append(data.nodes, tarjanNode{index, true})
+	data.weakFind(id)
 	node := &data.nodes[index]
 
 	for _, succid := range data.successors[id] {
+		// Every edge joins its endpoints in the same weak component, even
+		// when it does not make them part of the same SCC.
+		data.weakUnion(id, succid)
+
 		succindex, seen := data.index[succid]
 		if !seen {
 			succnode := data.strongConnect(succid)
