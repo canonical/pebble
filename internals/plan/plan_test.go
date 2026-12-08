@@ -2234,6 +2234,80 @@ func (s *S) TestStartStopOrderMultipleLanesRandomOrder(c *C) {
 	c.Assert(lanes[2], DeepEquals, []string{"srv3"})
 }
 
+// TestStartStopOrderEmpty checks that ordering an empty set of services
+// still returns a single (empty) lane rather than no lanes at all, since
+// callers such as servstate.Replan rely on this when there is nothing to
+// start or stop.
+func (s *S) TestStartStopOrderEmpty(c *C) {
+	p := plan.Plan{Services: map[string]*plan.Service{}}
+
+	lanes, err := p.StartOrder(nil)
+	c.Assert(err, IsNil)
+	c.Assert(lanes, DeepEquals, [][]string{nil})
+
+	lanes, err = p.StopOrder(nil)
+	c.Assert(err, IsNil)
+	c.Assert(lanes, DeepEquals, [][]string{nil})
+}
+
+// TestStartStopOrderTransitiveRequiresSameLane is a regression test for
+// https://github.com/canonical/pebble/issues/1196: a service must share a
+// lane with a transitive (not just direct) requirement, so that a failure
+// two or more levels down the "requires" chain still holds back everything
+// that (directly or indirectly) requires it.
+func (s *S) TestStartStopOrderTransitiveRequiresSameLane(c *C) {
+	layer := &plan.Layer{
+		Summary:     "a requires b, c; c requires d",
+		Description: "a simple layer",
+		Services: map[string]*plan.Service{
+			"a": {
+				Name:     "a",
+				Override: "replace",
+				Command:  `cmd`,
+				Startup:  plan.StartupEnabled,
+				Requires: []string{"b", "c"},
+				After:    []string{"b", "c"},
+			},
+			"b": {
+				Name:     "b",
+				Override: "replace",
+				Command:  `cmd`,
+				Startup:  plan.StartupEnabled,
+			},
+			"c": {
+				Name:     "c",
+				Override: "replace",
+				Command:  `cmd`,
+				Startup:  plan.StartupEnabled,
+				Requires: []string{"d"},
+				After:    []string{"d"},
+			},
+			"d": {
+				Name:     "d",
+				Override: "replace",
+				Command:  `cmd`,
+				Startup:  plan.StartupEnabled,
+			},
+		},
+		Checks:     map[string]*plan.Check{},
+		LogTargets: map[string]*plan.LogTarget{},
+	}
+
+	p := plan.Plan{Services: layer.Services}
+
+	lanes, err := p.StartOrder([]string{"a"})
+	c.Assert(err, IsNil)
+	// a, b, c and d must all end up in the same lane: a requires c, which
+	// requires d, so a failure of d must be able to hold back c and a too.
+	c.Assert(len(lanes), Equals, 1)
+	c.Assert(lanes[0], testutil.DeepUnsortedMatches, []string{"a", "b", "c", "d"})
+
+	lanes, err = p.StopOrder([]string{"a", "b", "c", "d"})
+	c.Assert(err, IsNil)
+	c.Assert(len(lanes), Equals, 1)
+	c.Assert(lanes[0], testutil.DeepUnsortedMatches, []string{"a", "b", "c", "d"})
+}
+
 // TestSectionFieldStability detects changes in plan.Layer and plan.Plan
 // YAML fields, and fails on any change that could break hardcoded section
 // fields in the code. On failure, please carefully inspect and update

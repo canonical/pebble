@@ -1189,61 +1189,93 @@ func (p *Plan) StopOrder(names []string) ([][]string, error) {
 	return createLanes(orderedNames, p.Services)
 }
 
-func getOrCreateLane(currentLane int, service *Service, serviceLaneMapping map[string]int) int {
-	// if the service has been mapped to a lane
-	if lane, ok := serviceLaneMapping[service.Name]; ok {
-		mapServiceToLane(service, lane, serviceLaneMapping)
-		return lane
-	}
-
-	// if any dependency has been mapped to a lane
-	for _, dependency := range service.Requires {
-		if lane, ok := serviceLaneMapping[dependency]; ok {
-			mapServiceToLane(service, lane, serviceLaneMapping)
-			return lane
-		}
-	}
-
-	// neither the service itself nor any of its dependencies is mapped to an existing lane
-	lane := currentLane + 1
-	mapServiceToLane(service, lane, serviceLaneMapping)
-	return lane
+// laneUnionFind is a disjoint-set structure used to group services into
+// lanes: each lane is a connected component of the "requires" relation among
+// the services being started or stopped, so that a service is never put in
+// a different lane than a (possibly transitive) dependency.
+type laneUnionFind struct {
+	parent map[string]string
+	rank   map[string]int
 }
 
-func mapServiceToLane(service *Service, lane int, serviceLaneMapping map[string]int) {
-	serviceLaneMapping[service.Name] = lane
+func newLaneUnionFind() *laneUnionFind {
+	return &laneUnionFind{
+		parent: make(map[string]string),
+		rank:   make(map[string]int),
+	}
+}
 
-	// map the service's dependencies to the same lane
-	for _, dependency := range service.Requires {
-		serviceLaneMapping[dependency] = lane
+func (u *laneUnionFind) add(name string) {
+	if _, ok := u.parent[name]; !ok {
+		u.parent[name] = name
+	}
+}
+
+func (u *laneUnionFind) find(name string) string {
+	root := name
+	for u.parent[root] != root {
+		root = u.parent[root]
+	}
+	// Path compression.
+	for u.parent[name] != root {
+		u.parent[name], name = root, u.parent[name]
+	}
+	return root
+}
+
+func (u *laneUnionFind) union(a, b string) {
+	rootA, rootB := u.find(a), u.find(b)
+	if rootA == rootB {
+		return
+	}
+	switch {
+	case u.rank[rootA] < u.rank[rootB]:
+		u.parent[rootA] = rootB
+	case u.rank[rootA] > u.rank[rootB]:
+		u.parent[rootB] = rootA
+	default:
+		u.parent[rootB] = rootA
+		u.rank[rootA]++
 	}
 }
 
 func createLanes(names []string, services map[string]*Service) ([][]string, error) {
-	serviceLaneMapping := make(map[string]int)
-
-	// Map all services into lanes.
-	lane := -1
-	maxLane := 0
+	uf := newLaneUnionFind()
 	for _, name := range names {
-		service, ok := services[name]
-		if !ok {
+		if _, ok := services[name]; !ok {
 			return nil, &FormatError{
 				Message: fmt.Sprintf("service %q does not exist", name),
 			}
 		}
+		uf.add(name)
+	}
 
-		lane = getOrCreateLane(lane, service, serviceLaneMapping)
-		if lane > maxLane {
-			maxLane = lane
+	// Union each service with every (transitive) dependency it requires, so
+	// that an entire requires-chain always ends up in the same lane.
+	for _, name := range names {
+		for _, dependency := range services[name].Requires {
+			uf.add(dependency)
+			uf.union(name, dependency)
 		}
 	}
 
-	// Create lanes
-	lanes := make([][]string, maxLane+1)
-	for _, service := range names {
-		lane := serviceLaneMapping[service]
-		lanes[lane] = append(lanes[lane], service)
+	// Assign lane numbers in order of first appearance of each component.
+	laneOf := make(map[string]int)
+	var lanes [][]string
+	for _, name := range names {
+		root := uf.find(name)
+		lane, ok := laneOf[root]
+		if !ok {
+			lane = len(lanes)
+			laneOf[root] = lane
+			lanes = append(lanes, nil)
+		}
+		lanes[lane] = append(lanes[lane], name)
+	}
+	if len(lanes) == 0 {
+		// Preserve the existing behaviour of always returning at least one
+		// (possibly empty) lane, even when there are no services to order.
+		lanes = [][]string{nil}
 	}
 	return lanes, nil
 }
