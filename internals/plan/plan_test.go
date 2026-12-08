@@ -2535,7 +2535,7 @@ func (s *S) TestReadDirWithBasePlan(c *C) {
 	c.Assert(webSvc, NotNil)
 	lanes, err := finalPlan.StartOrder([]string{"web-app"})
 	c.Assert(err, IsNil)
-	c.Assert(lanes[0], DeepEquals, []string{"database", "web-app"})
+	c.Assert(lanes, DeepEquals, [][]string{{"database"}, {"web-app"}})
 }
 
 func (s *S) TestReadDirWithBasePlanOnly(c *C) {

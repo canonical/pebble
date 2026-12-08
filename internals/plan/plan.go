@@ -1168,12 +1168,7 @@ func (p *Plan) Validate() error {
 // An error is returned when a provided service name does not exist, or there
 // is an order cycle involving the provided service or its dependencies.
 func (p *Plan) StartOrder(names []string) ([][]string, error) {
-	orderedNames, err := order(p.Services, names, false)
-	if err != nil {
-		return nil, err
-	}
-
-	return createLanes(orderedNames, p.Services)
+	return order(p.Services, names, false)
 }
 
 // StopOrder returns the required services that must be stopped for the named
@@ -1181,74 +1176,10 @@ func (p *Plan) StartOrder(names []string) ([][]string, error) {
 // An error is returned when a provided service name does not exist, or there
 // is an order cycle involving the provided service or its dependencies.
 func (p *Plan) StopOrder(names []string) ([][]string, error) {
-	orderedNames, err := order(p.Services, names, true)
-	if err != nil {
-		return nil, err
-	}
-
-	return createLanes(orderedNames, p.Services)
+	return order(p.Services, names, true)
 }
 
-func getOrCreateLane(currentLane int, service *Service, serviceLaneMapping map[string]int) int {
-	// if the service has been mapped to a lane
-	if lane, ok := serviceLaneMapping[service.Name]; ok {
-		mapServiceToLane(service, lane, serviceLaneMapping)
-		return lane
-	}
-
-	// if any dependency has been mapped to a lane
-	for _, dependency := range service.Requires {
-		if lane, ok := serviceLaneMapping[dependency]; ok {
-			mapServiceToLane(service, lane, serviceLaneMapping)
-			return lane
-		}
-	}
-
-	// neither the service itself nor any of its dependencies is mapped to an existing lane
-	lane := currentLane + 1
-	mapServiceToLane(service, lane, serviceLaneMapping)
-	return lane
-}
-
-func mapServiceToLane(service *Service, lane int, serviceLaneMapping map[string]int) {
-	serviceLaneMapping[service.Name] = lane
-
-	// map the service's dependencies to the same lane
-	for _, dependency := range service.Requires {
-		serviceLaneMapping[dependency] = lane
-	}
-}
-
-func createLanes(names []string, services map[string]*Service) ([][]string, error) {
-	serviceLaneMapping := make(map[string]int)
-
-	// Map all services into lanes.
-	lane := -1
-	maxLane := 0
-	for _, name := range names {
-		service, ok := services[name]
-		if !ok {
-			return nil, &FormatError{
-				Message: fmt.Sprintf("service %q does not exist", name),
-			}
-		}
-
-		lane = getOrCreateLane(lane, service, serviceLaneMapping)
-		if lane > maxLane {
-			maxLane = lane
-		}
-	}
-
-	// Create lanes
-	lanes := make([][]string, maxLane+1)
-	for _, service := range names {
-		lane := serviceLaneMapping[service]
-		lanes[lane] = append(lanes[lane], service)
-	}
-	return lanes, nil
-}
-
-func order(services map[string]*Service, names []string, stop bool) ([]string, error) {
+func order(services map[string]*Service, names []string, stop bool) ([][]string, error) {
 	// For stop, create a list of reversed dependencies.
 	predecessors := map[string][]string(nil)
 	if stop {
@@ -1309,17 +1240,22 @@ func order(services map[string]*Service, names []string, stop bool) ([]string, e
 		}
 	}
 
-	// Sort them up.
-	var order []string
-	for _, names := range tarjanSort(successors) {
-		if len(names) > 1 {
-			return nil, &FormatError{
-				Message: fmt.Sprintf("services in before/after loop: %s", strings.Join(names, ", ")),
+	// Sort them up. Independent graphs are resolved into their own lane,
+	// within the lane keeping the order.
+	var lanes [][]string
+	for _, graph := range tarjanSort(successors) {
+		var order []string
+		for _, names := range graph {
+			if len(names) > 1 {
+				return nil, &FormatError{
+					Message: fmt.Sprintf("services in before/after loop: %s", strings.Join(names, ", ")),
+				}
 			}
+			order = append(order, names[0])
 		}
-		order = append(order, names[0])
+		lanes = append(lanes, order)
 	}
-	return order, nil
+	return lanes, nil
 }
 
 func (p *Plan) checkCycles() error {
