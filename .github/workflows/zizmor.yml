@@ -33,6 +33,7 @@ jobs:
           sarif_file: results.sarif
           category: zizmor
 
+      # The SARIF run always exits 0, so run again to fail the job on findings.
       - name: Fail on findings
         run: uvx zizmor@v1.33.1 .
         env:
