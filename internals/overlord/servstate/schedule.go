@@ -265,8 +265,8 @@ func pruneScheduleHistory(chg *state.Change, reserve int) {
 //
 // If the start should proceed, the returned occurrence (non-nil only for a
 // scheduled start) is the one this task has been checked against. The plan
-// can still change after this returns, so the caller must have the occurrence
-// re-authorized at the point the start is initiated (see doStart).
+// can still change after this returns, so the caller must check the occurrence
+// again against the plan it takes the service's config from (see doStart).
 func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *scheduleDetails, skip bool, err error) {
 	if !task.Has(scheduleDetailsAttr) {
 		return nil, false, nil
@@ -280,7 +280,7 @@ func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *sc
 	// the latest plan here before carrying its schedule forward. PlanChanged
 	// publishes the plan before taking the state lock, so an update this
 	// check misses will go on to reconcile the following occurrence queued
-	// below; the occurrence being processed is re-authorized by doStart.
+	// below; the occurrence being processed is checked again by doStart.
 	currentPlan := m.getPlan()
 	config, inPlan := currentPlan.Services[details.ServiceName]
 	if !inPlan || config.Schedule == "" {

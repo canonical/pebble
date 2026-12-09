@@ -27,6 +27,7 @@ const (
 	ServiceScheduleKind = serviceScheduleKind
 	ScheduleDetailsAttr = scheduleDetailsAttr
 	MaxScheduleHistory  = maxScheduleHistory
+	StartedAttr         = startedAttr
 )
 
 var (

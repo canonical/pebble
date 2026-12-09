@@ -17,6 +17,7 @@ package servstate_test
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "gopkg.in/check.v1"
@@ -569,16 +570,20 @@ services:
 	c.Check(logContains(logs, "unscheduled"), Equals, true)
 }
 
-// pauseScheduledStart makes the next scheduled start pause after it has been
+// pauseScheduledStart makes the next scheduled start (only) pause after it has been
 // checked against the plan, but before the start is initiated. It runs the
 // task runner until the start is paused there, and returns a function that
 // resumes it.
 func (s *S) pauseScheduledStart(c *C) (resume func()) {
 	paused := make(chan struct{})
 	resumed := make(chan struct{})
+	var called atomic.Bool
 	restore := servstate.FakeScheduledStartPrepared(func() {
-		close(paused)
-		<-resumed
+		// Only the first scheduled start pauses.
+		if called.CompareAndSwap(false, true) {
+			close(paused)
+			<-resumed
+		}
 	})
 	s.AddCleanup(restore)
 
