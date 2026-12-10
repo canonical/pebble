@@ -579,7 +579,7 @@ func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 		if len(checks) == 0 {
 			// Service still running after delay; no latch checks
 			// configured
-			s.started <- nil
+			s.sendStarted(nil)
 			s.transition(stateRunning)
 			return nil
 		}
@@ -680,7 +680,7 @@ func (s *serviceData) latchSucceeded(latchTomb *tomb.Tomb) {
 		return
 	}
 
-	s.started <- nil
+	s.sendStarted(nil)
 	s.transition(stateRunning)
 	logger.Noticef("Service %q latched", s.config.Name)
 }
@@ -709,9 +709,9 @@ func (s *serviceData) exited(exitCode int) error {
 		// Send error to select waiting in doStart, then fall through to perform action.
 		action, _ := getAction(s.config, exitCode == 0)
 		if s.state == stateLatching {
-			s.started <- fmt.Errorf("exited while latching with code %d, will %s", exitCode, action)
+			s.sendStarted(fmt.Errorf("exited while latching with code %d, will %s", exitCode, action))
 		} else {
-			s.started <- fmt.Errorf("exited quickly with code %d, will %s", exitCode, action)
+			s.sendStarted(fmt.Errorf("exited quickly with code %d, will %s", exitCode, action))
 		}
 		fallthrough
 
@@ -774,6 +774,20 @@ func (s *serviceData) exited(exitCode int) error {
 		return fmt.Errorf("internal error: exited invalid in state %q", s.state)
 	}
 	return nil
+}
+
+// sendStarted sends this bring-up's result on the started channel,
+// panicking if a result was already sent this bring-up (there must be
+// at most one send per bring-up, so a double send is a logic bug). The
+// caller must hold the services lock: s.started is replaced for each
+// bring-up under that lock, and the send must be ordered with the
+// transition out of stateStarting/stateLatching.
+func (s *serviceData) sendStarted(err error) {
+	select {
+	case s.started <- err:
+	default:
+		panic(fmt.Sprintf("service %q: started result sent more than once during bring-up", s.config.Name))
+	}
 }
 
 // addLastLogs adds the last few lines of service output to the task's log.
@@ -886,9 +900,9 @@ func (s *serviceData) stop() error {
 	switch s.state {
 	case stateStarting, stateLatching:
 		if s.state == stateLatching {
-			s.started <- fmt.Errorf("stopped before latch checks passed")
+			s.sendStarted(fmt.Errorf("stopped before latch checks passed"))
 		} else {
-			s.started <- fmt.Errorf("stopped before the %s okay delay", okayDelay)
+			s.sendStarted(fmt.Errorf("stopped before the %s okay delay", okayDelay))
 		}
 		fallthrough
 
