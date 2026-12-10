@@ -1,6 +1,7 @@
 package servstate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -86,6 +89,7 @@ type serviceState string
 const (
 	stateInitial     serviceState = "initial"
 	stateStarting    serviceState = "starting"
+	stateLatching    serviceState = "latching"
 	stateRunning     serviceState = "running"
 	stateTerminating serviceState = "terminating"
 	stateKilling     serviceState = "killing"
@@ -96,11 +100,17 @@ const (
 
 // serviceData holds the state and other data for a service under our control.
 type serviceData struct {
-	manager      *ServiceManager
-	state        serviceState
-	config       *plan.Service
-	workload     *workloads.Workload
-	logs         *servicelog.RingBuffer
+	manager  *ServiceManager
+	state    serviceState
+	config   *plan.Service
+	workload *workloads.Workload
+	logs     *servicelog.RingBuffer
+
+	// started receives the result of the current bring-up: nil once the
+	// service has passed the okay delay and any latch checks, or an
+	// error if it exited, was stopped, or the start was aborted first.
+	// It is recreated with capacity 1 for each bring-up and sent to at
+	// most once, with the services lock held, so sends never block.
 	started      chan error
 	stopped      chan error
 	cmd          *exec.Cmd
@@ -110,6 +120,15 @@ type serviceData struct {
 	restarting   bool
 	currentSince time.Time
 	startCount   atomic.Int64
+
+	// latch is the tomb that tracks the current bring-up's latch run,
+	// if any: one goroutine per latch check waits for the check to
+	// succeed, and a receiver goroutine collects their results and
+	// transitions the service to stateRunning if they all pass. It is
+	// non-nil only while the service is in stateLatching: it is killed
+	// and cleared whenever the service leaves that state (see
+	// stopLatch).
+	latch *tomb.Tomb
 }
 
 func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
@@ -157,7 +176,7 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 	m.state.Unlock()
 
 	// Start the service and transition to stateStarting.
-	err = service.start()
+	startedCh, err := service.start()
 	if err != nil {
 		return err
 	}
@@ -165,7 +184,7 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 	// Wait for a small amount of time, and if the service hasn't exited,
 	// consider it a success.
 	select {
-	case err := <-service.started:
+	case err := <-startedCh:
 		if err != nil {
 			addLastLogs(task, service.logs, config.Name)
 			// Do not remove the service so that Pebble will restart it if the action is restart,
@@ -179,6 +198,7 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 		// the best we can do.
 		m.servicesLock.Lock()
 		defer m.servicesLock.Unlock()
+
 		service.transition(stateStopped)
 		err := syscall.Kill(-service.cmd.Process.Pid, syscall.SIGKILL)
 		if err != nil {
@@ -198,20 +218,23 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 	m.servicesLock.Lock()
 	defer m.servicesLock.Unlock()
 
+	if m.stopped {
+		return nil, fmt.Sprintf("Cannot start service %q: service manager is stopping.", config.Name)
+	}
+
 	service = m.services[config.Name]
 	if service == nil {
-		// Not already started, create a new service object.
 		service = &serviceData{
 			manager: m,
 			state:   stateInitial,
 			logs:    servicelog.NewRingBuffer(maxLogBytes),
-			started: make(chan error, 1),
 			stopped: make(chan error, 2), // enough for killTimeElapsed to send, and exit if it happens after
 		}
 		service.config = config.Copy()
 		if workload != nil {
 			service.workload = workload
 		}
+
 		m.services[config.Name] = service
 		return service, ""
 	}
@@ -223,7 +246,7 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 	}
 
 	switch service.state {
-	case stateInitial, stateStarting, stateRunning:
+	case stateInitial, stateStarting, stateLatching, stateRunning:
 		return nil, fmt.Sprintf("Service %q already started.", config.Name)
 	case stateBackoff, stateStopped, stateExited:
 		// Start allowed when service is backing off, was stopped, or has exited.
@@ -330,29 +353,45 @@ func (s *serviceData) transitionRestarting(state serviceState, restarting bool) 
 		s.currentSince = time.Now()
 	}
 
+	if s.state == stateLatching && state != stateLatching {
+		// Cancel the latch checks: every way out of stateLatching goes
+		// through here, with servicesLock held, which is what
+		// guarantees that a stale check result is never applied.
+		s.stopLatch()
+	}
+
+	if state == stateRunning && s.backoffNum > 0 {
+		s.resetTimer = time.AfterFunc(s.config.BackoffLimit.Value, func() { logError(s.backoffResetElapsed()) })
+	}
+
 	s.state = state
 	s.restarting = restarting
 }
 
-// start is called to transition from the initial state and start the service.
-func (s *serviceData) start() error {
+// start is called to transition from the initial state and start the
+// service. It returns the channel for this bring-up's result, created
+// under the services lock, as backoffTimeElapsed may replace s.started
+// afterwards.
+func (s *serviceData) start() (<-chan error, error) {
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
 
 	switch s.state {
 	case stateInitial:
+		s.started = make(chan error, 1)
 		err := s.startInternal()
 		if err != nil {
 			s.transition(stateStopped)
-			return err
+			return nil, err
 		}
 		s.transition(stateStarting)
-		time.AfterFunc(okayDelay, func() { logError(s.okayWaitElapsed()) })
+		startedCh := s.started
+		time.AfterFunc(okayDelay, func() { logError(s.okayWaitElapsed(startedCh)) })
+		return startedCh, nil
 
 	default:
-		return fmt.Errorf("cannot start service while %s", s.state)
+		return nil, fmt.Errorf("cannot start service while %s", s.state)
 	}
-	return nil
 }
 
 func logError(err error) {
@@ -480,7 +519,6 @@ func (s *serviceData) startInternal() error {
 		return fmt.Errorf("cannot start service: %w", err)
 	}
 	logger.Debugf("Service %q started with PID %d", serviceName, s.cmd.Process.Pid)
-	s.resetTimer = time.AfterFunc(s.config.BackoffLimit.Value, func() { logError(s.backoffResetElapsed()) })
 
 	// Start a goroutine to wait for the process to finish.
 	done := make(chan struct{})
@@ -518,22 +556,143 @@ func (s *serviceData) startInternal() error {
 	return nil
 }
 
-// okayWaitElapsed is called when the okay-wait timer has elapsed (and the
-// service is considered running successfully).
-func (s *serviceData) okayWaitElapsed() error {
+// okayWaitElapsed is called when the okay-wait timer has elapsed. If the
+// service requires latch checks, its state is changed to `stateLatching`,
+// otherwise it is considered running successfully and transitioned to
+// `stateRunning`.
+func (s *serviceData) okayWaitElapsed(startedCh chan error) error {
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
 
+	// s.started is re-created before each bring-up (in start
+	// and backoffTimeElapsed), and the new channel is passed to
+	// the okayWaitElapsed call scheduled for that bring-up. If
+	// s.started changed since then, a newer bring-up has been
+	// started, so this call is stale.
+	if s.started != startedCh {
+		return nil
+	}
+
 	switch s.state {
 	case stateStarting:
-		s.started <- nil // still running fine after short duration, no error
-		s.transition(stateRunning)
+		checks := s.latchChecks()
+		if len(checks) == 0 {
+			// Service still running after delay; no latch checks
+			// configured
+			s.sendStarted(nil)
+			s.transition(stateRunning)
+			return nil
+		}
+
+		if s.manager.stopped {
+			// Manager is stopping, don't start latch waiters that Stop
+			// would not cancel or wait for.
+			return nil
+		}
+
+		s.transition(stateLatching)
+		logger.Noticef("Service %q latching, waiting for checks: %s",
+			s.config.Name, strings.Join(slices.Sorted(slices.Values(checks)), ", "))
+
+		// Each check is waited for in its own goroutine. Because the
+		// waits only start now, every check run that can latch the
+		// service starts after the okay delay has elapsed.
+		s.startLatch(checks)
 
 	default:
 		// Ignore if timer elapsed in any other state.
-		return nil
 	}
 	return nil
+}
+
+// latchChecks returns the names of the service's latch checks: the
+// checks in its on-check-success map that have the "latch" action.
+func (s *serviceData) latchChecks() []string {
+	var checks []string
+	for check, action := range s.config.OnCheckSuccess {
+		if action == plan.ActionLatch {
+			checks = append(checks, check)
+		}
+	}
+	return checks
+}
+
+// startLatch starts this bring-up's latch run: one goroutine per latch
+// check waits for the check to succeed, and a final goroutine
+// transitions the service to stateRunning once all of them have. The
+// goroutines are tracked by the service's latch tomb, so that
+// ServiceManager.Stop can kill the run and wait for goroutines to exit.
+// It must be called with the services lock held and the service in
+// stateLatching; all of the goroutines are registered before it
+// returns, so they cannot die before they are tracked.
+func (s *serviceData) startLatch(checks []string) {
+	s.manager.latchTombs = slices.DeleteFunc(s.manager.latchTombs, func(t *tomb.Tomb) bool {
+		select {
+		case <-t.Dead():
+			return true
+		default:
+			return false
+		}
+	})
+
+	latchTomb, ctx := tomb.WithContext(context.Background())
+	s.latch = latchTomb
+	s.manager.latchTombs = append(s.manager.latchTombs, latchTomb)
+
+	// Copy the service name and waiter so the goroutines don't read
+	// serviceData fields (which Replan and serviceForStart can replace
+	// concurrently) without the services lock.
+	serviceName := s.config.Name
+	waiter := s.manager.checkWaiter
+	results := make(chan bool, len(checks))
+
+	latchTomb.Go(func() error {
+		passed := true
+		for range checks {
+			if !<-results {
+				passed = false
+			}
+		}
+		if passed {
+			s.latchSucceeded(latchTomb)
+		}
+		return nil
+	})
+
+	for _, check := range checks {
+		latchTomb.Go(func() error {
+			results <- waitLatchCheck(ctx, waiter, serviceName, check)
+			return nil
+		})
+	}
+}
+
+// latchSucceeded transitions the service to stateRunning after all of
+// this bring-up's latch checks have succeeded.
+func (s *serviceData) latchSucceeded(latchTomb *tomb.Tomb) {
+	s.manager.servicesLock.Lock()
+	defer s.manager.servicesLock.Unlock()
+
+	// Another path (exit, stop, abort) may have taken the service out
+	// of latching after the last result arrived, or a newer bring-up
+	// may be latching.
+	if s.state != stateLatching || s.latch != latchTomb {
+		return
+	}
+
+	s.sendStarted(nil)
+	s.transition(stateRunning)
+	logger.Noticef("Service %q latched", s.config.Name)
+}
+
+// stopLatch kills the current latch run -- canceling the context that
+// its latch check waiters select on, so that a late check result cannot
+// latch the service. The caller must hold the services lock.
+func (s *serviceData) stopLatch() {
+	if s.latch != nil {
+		s.latch.Kill(nil)
+		s.latch = nil
+	}
 }
 
 // exited is called when the service's process exits.
@@ -546,10 +705,14 @@ func (s *serviceData) exited(exitCode int) error {
 	}
 
 	switch s.state {
-	case stateStarting:
+	case stateStarting, stateLatching:
 		// Send error to select waiting in doStart, then fall through to perform action.
 		action, _ := getAction(s.config, exitCode == 0)
-		s.started <- fmt.Errorf("exited quickly with code %d, will %s", exitCode, action)
+		if s.state == stateLatching {
+			s.sendStarted(fmt.Errorf("exited while latching with code %d, will %s", exitCode, action))
+		} else {
+			s.sendStarted(fmt.Errorf("exited quickly with code %d, will %s", exitCode, action))
+		}
 		fallthrough
 
 	case stateRunning:
@@ -611,6 +774,20 @@ func (s *serviceData) exited(exitCode int) error {
 		return fmt.Errorf("internal error: exited invalid in state %q", s.state)
 	}
 	return nil
+}
+
+// sendStarted sends this bring-up's result on the started channel,
+// panicking if a result was already sent this bring-up (there must be
+// at most one send per bring-up, so a double send is a logic bug). The
+// caller must hold the services lock: s.started is replaced for each
+// bring-up under that lock, and the send must be ordered with the
+// transition out of stateStarting/stateLatching.
+func (s *serviceData) sendStarted(err error) {
+	select {
+	case s.started <- err:
+	default:
+		panic(fmt.Sprintf("service %q: started result sent more than once during bring-up", s.config.Name))
+	}
 }
 
 // addLastLogs adds the last few lines of service output to the task's log.
@@ -684,7 +861,7 @@ func getAction(config *plan.Service, success bool) (action plan.ServiceAction, o
 // function doesn't lock; it assumes the caller will.
 func (s *serviceData) sendSignal(signal string) error {
 	switch s.state {
-	case stateStarting, stateRunning:
+	case stateStarting, stateLatching, stateRunning:
 		sig := unix.SignalNum(signal)
 		if sig == 0 {
 			return fmt.Errorf("invalid signal name %q", signal)
@@ -721,8 +898,12 @@ func (s *serviceData) stop() error {
 	defer s.manager.servicesLock.Unlock()
 
 	switch s.state {
-	case stateStarting:
-		s.started <- fmt.Errorf("stopped before the %s okay delay", okayDelay)
+	case stateStarting, stateLatching:
+		if s.state == stateLatching {
+			s.sendStarted(fmt.Errorf("stopped before latch checks passed"))
+		} else {
+			s.sendStarted(fmt.Errorf("stopped before the %s okay delay", okayDelay))
+		}
 		fallthrough
 
 	case stateRunning:
@@ -754,12 +935,18 @@ func (s *serviceData) backoffTimeElapsed() error {
 
 	switch s.state {
 	case stateBackoff:
+		// Fresh channel per bring-up so `okayWaitElapsed` can exit
+		// early on stale timer runs.
+		s.started = make(chan error, 1)
 		err := s.startInternal()
 		if err != nil {
 			return err
 		}
-		s.transition(stateRunning)
-
+		// The restarted process is brought up from scratch: it goes
+		// through the okay delay and any latch checks again.
+		s.transition(stateStarting)
+		startedCh := s.started
+		time.AfterFunc(okayDelay, func() { logError(s.okayWaitElapsed(startedCh)) })
 	default:
 		// Ignore if timer elapsed in any other state.
 		return nil
@@ -882,6 +1069,21 @@ func (s *serviceData) checkFailed(action plan.ServiceAction) {
 		logger.Debugf("Service %q: ignoring on-check-failure action %q in state %s",
 			s.config.Name, action, s.state)
 	}
+}
+
+// waitLatchCheck waits for the named latch check to succeed. It runs
+// once per latch check in its own goroutine, and blocks inside the
+// CheckWaiter while waiting for the check to pass, so the services lock
+// must not be held. The context is canceled when the service leaves
+// stateLatching, in which case waitLatchCheck returns false.
+func waitLatchCheck(ctx context.Context, waiter CheckWaiter, serviceName, check string) bool {
+	err := waiter(ctx, check)
+	if err != nil {
+		logger.Debugf("Service %q latch check %q canceled: %v", serviceName, check, err)
+		return false
+	}
+
+	return true
 }
 
 // writeMetric writes the service's metrics.

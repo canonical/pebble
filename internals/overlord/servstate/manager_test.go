@@ -16,6 +16,7 @@ package servstate_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -185,6 +186,11 @@ func (s *S) TearDownTest(c *C) {
 
 	// General test cleanup
 	s.BaseTest.TearDownTest(c)
+	if s.manager != nil {
+		// Stop after the cleanup handlers, as they release fake latch
+		// check waiters that would otherwise block Stop indefinitely.
+		s.manager.Stop()
+	}
 	s.runner.Stop()
 	err := reaper.Stop()
 	if err != nil {
@@ -2570,6 +2576,36 @@ func (s *S) TestPruneSortByCurrentSince(c *C) {
 	}
 }
 
+func (s *S) TestPruneClosesLogBuffers(c *C) {
+	s.newServiceManager(c)
+	s.planAddLayer(c, pruneTestingLayer)
+	s.planChanged(c)
+
+	chg := s.startServices(c, [][]string{{"test1", "test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	chg = s.stopServices(c, [][]string{{"test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	buf1 := s.manager.ServiceLogBuffer("test1")
+	c.Assert(buf1, NotNil)
+	buf2 := s.manager.ServiceLogBuffer("test2")
+	c.Assert(buf2, NotNil)
+
+	// maxServiceData of 0 prunes every inactive service, and closes the
+	// pruned service's log buffer.
+	s.manager.Prune(7*24*time.Hour, 0)
+	c.Assert(s.manager.ServiceLogBuffer("test2"), IsNil)
+	c.Assert(buf2.Closed(), Equals, true)
+
+	// The active service's buffer is unaffected.
+	c.Check(buf1.Closed(), Equals, false)
+}
+
 func (s *S) TestStopClosesLogBuffers(c *C) {
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
@@ -2592,4 +2628,81 @@ func (s *S) TestStopClosesLogBuffers(c *C) {
 
 	c.Check(buf1.Closed(), Equals, true)
 	c.Check(buf2.Closed(), Equals, true)
+}
+
+func (s *S) TestStopCancelsAndWaitsActiveLatchChecks(c *C) {
+	layer := `
+services:
+  test1:
+    override: replace
+    command: /bin/sh -c "echo test1; {{.NotifyDoneCheck}}; sleep 10"
+    startup: enabled
+    on-check-success:
+      chk1: latch
+
+checks:
+  chk1:
+    override: replace
+    startup: disabled
+    exec:
+      command: "/bin/sh -c false"
+`
+	var err error
+	s.manager, err = servstate.NewManager(s.st, s.runner, s.logOutput, testRestarter{s.stopDaemon}, fakeLogManager{})
+	c.Assert(err, IsNil)
+
+	// Only created for testing cancellation, does not run any real
+	// check.
+	waitStarted := make(chan string, 1)
+	waitReturned := make(chan error, 1)
+	waiterExited := make(chan struct{})
+	s.manager.SetCheckWaiter(func(ctx context.Context, check string) error {
+		defer close(waiterExited)
+		waitStarted <- check
+		<-ctx.Done()
+		waitReturned <- ctx.Err()
+		return ctx.Err()
+	})
+
+	s.planAddLayer(c, layer)
+	s.planChanged(c)
+
+	chg := s.startServicesNoWait(c, [][]string{{"test1"}})
+	select {
+	case check := <-waitStarted:
+		c.Assert(check, Equals, "chk1")
+	case <-time.After(10 * time.Second):
+		c.Fatalf("timed out waiting for latch check waiter to start")
+	}
+	assertNotReady(c, chg)
+
+	// Stopping the service manager cancels the service's current latch
+	// run (killing the run's tomb cancels the context that the waiter
+	// blocks on) and waits for every latch run ever started to exit, so
+	// by the time Stop exits, waiterExited must already be closed.
+	s.manager.Stop()
+	select {
+	case <-waiterExited:
+	default:
+		c.Fatalf("Stop returned before the latch check waiter exited")
+	}
+	select {
+	case err := <-waitReturned:
+		c.Assert(err, Equals, context.Canceled)
+	case <-time.After(10 * time.Second):
+		c.Fatalf("timed out waiting for latch check waiter to be canceled and drained")
+	}
+
+	// Stopping the service manager should not change the
+	// state of its services
+	svc := s.serviceByName(c, "test1")
+	c.Check(svc.Latching, Equals, true)
+	assertNotReady(c, chg)
+
+	// No further waits may be started after Stop.
+	select {
+	case check := <-waitStarted:
+		c.Fatalf("unexpected wait for latch check %q", check)
+	default:
+	}
 }
