@@ -166,6 +166,9 @@ func (ovs *overlordSuite) TestNewWithGoodState(c *C) {
 	c.Assert(err, IsNil)
 	err = json.Unmarshal(fakeState, &expected)
 	c.Assert(err, IsNil)
+	// Null changes and tasks are read back as empty maps.
+	expected["changes"] = map[string]any{}
+	expected["tasks"] = map[string]any{}
 
 	data, _ := got["data"].(map[string]any)
 	c.Assert(data, NotNil)
