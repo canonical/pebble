@@ -691,12 +691,12 @@ func (m *CheckManager) RefreshCheck(ctx context.Context, check *plan.Check) (*Ch
 
 // WaitForSuccess runs the named check immediately, and then once per
 // check period, until a run succeeds or ctx is canceled. It returns nil
-// on success, ctx.Err() if ctx was canceled, or a ChecksNotFound error
-// if the check is not in the plan. The check is run outside of any
-// perform-check or recover-check change, so latching check runs do not
-// change the check's status, success/failure counts, and do not call
-// failure actions. The check's configuration is read from the plan
-// before each run, so plan updates take effect on the next run.
+// on success, or ctx.Err() if the context was canceled. The check is
+// run outside of any perform-check or recover-check change, so latching
+// check runs do not change the check's status, success/failure counts,
+// and do not call failure actions. The check's configuration is read
+// from the plan before each run, so plan updates take effect on the
+// next run.
 func (m *CheckManager) WaitForSuccess(ctx context.Context, name string) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -705,9 +705,10 @@ func (m *CheckManager) WaitForSuccess(ctx context.Context, name string) error {
 		currentPlan := m.planMgr.Plan()
 		checkConfig, ok := currentPlan.Checks[name]
 		// This should only happen if a latch check is removed from the
-		// plan before having succeeded.
+		// plan before having succeeded (treat as successful as no
+		// longer required).
 		if !ok {
-			return &ChecksNotFound{Names: []string{name}}
+			return nil
 		}
 		chk := newChecker(mergeServiceContext(currentPlan, checkConfig))
 		err := runCheck(ctx, chk, checkConfig.Timeout.Value)

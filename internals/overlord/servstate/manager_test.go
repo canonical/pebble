@@ -2596,17 +2596,12 @@ func (s *S) TestPruneClosesLogBuffers(c *C) {
 	buf2 := s.manager.ServiceLogBuffer("test2")
 	c.Assert(buf2, NotNil)
 
-	// maxServiceData of 0 prunes every inactive service.
+	// maxServiceData of 0 prunes every inactive service, and closes the
+	// pruned service's log buffer.
 	s.manager.Prune(7*24*time.Hour, 0)
 	c.Assert(s.manager.ServiceLogBuffer("test2"), IsNil)
+	c.Assert(buf2.Closed(), Equals, true)
 
-	// The pruned service's tomb closes its buffer asynchronously.
-	for start := time.Now(); !buf2.Closed(); {
-		if time.Since(start) > 10*time.Second {
-			c.Fatalf("timed out waiting for pruned service's log buffer to close")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	// The active service's buffer is unaffected.
 	c.Check(buf1.Closed(), Equals, false)
 }
@@ -2681,14 +2676,11 @@ checks:
 	}
 	assertNotReady(c, chg)
 
-	// Stopping the service manager cancels its root cancellation
-	// context, which cancels the child context that is copied into
-	// each waiter.
+	// Stopping the service manager cancels the service's current latch
+	// run (killing the run's tomb cancels the context that the waiter
+	// blocks on) and waits for every latch run ever started to exit, so
+	// by the time Stop exits, waiterExited must already be closed.
 	s.manager.Stop()
-	// Stop joins the service's latch tomb, and the tomb tracks the
-	// goroutine that runs waitLatchCheck, which only returns after the
-	// waiter has. So by the time Stop returns, waiterExited must already
-	// be closed.
 	select {
 	case <-waiterExited:
 	default:

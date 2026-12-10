@@ -43,12 +43,11 @@ type ServiceManager struct {
 
 	checkWaiter CheckWaiter
 
-	// tomb is the parent of every service's tomb, so that Stop can
-	// cancel and join them. Its keepalive goroutine is started lazily
-	// when the first service is created (see serviceForStart), and
-	// tombStarted records whether this has happened.
-	tomb        tomb.Tomb
-	tombStarted bool
+	// stopped is set by Stop. Once set, no new services may be created
+	// and no new latch waits may be started.
+	stopped bool
+
+	latchTombs []*tomb.Tomb
 }
 
 // CheckWaiter blocks until a run of the named latch check succeeds
@@ -117,33 +116,42 @@ func (m *ServiceManager) Ensure() error {
 	return nil
 }
 
-// Stop implements overlord.StateStopper, closing all service ring buffers
-// and stopping and waiting for latch check waiters during daemon shutdown.
-func (m *ServiceManager) Stop() {
-	m.servicesLock.Lock()
-	m.tomb.Kill(nil)
-	tombStarted := m.tombStarted
-	m.servicesLock.Unlock()
-
-	if tombStarted {
-		// Do not hold servicesLock while waiting. Only wait if the
-		// keep-alive was started, as a tomb that never ran a goroutine
-		// never dies.
-		_ = m.tomb.Wait()
-	}
-}
-
-// ensureTombStarted starts the manager's keepalive goroutine if it
-// hasn't been started yet. The caller must hold servicesLock.
-func (m *ServiceManager) ensureTombStarted() {
-	if m.tombStarted {
+// removeService closes the service's log buffer and removes the
+// service's data. The caller must hold the services lock.
+func (m *ServiceManager) removeService(name string) {
+	s := m.services[name]
+	if s == nil {
 		return
 	}
-	m.tomb.Go(func() error {
-		<-m.tomb.Dying()
-		return nil
-	})
-	m.tombStarted = true
+	if s.logs != nil {
+		_ = s.logs.Close()
+	}
+	delete(m.services, name)
+}
+
+// Stop implements overlord.StateStopper, closing all service ring buffers
+// and canceling and waiting for any in-flight latch check waits during
+// daemon shutdown.
+func (m *ServiceManager) Stop() {
+	m.servicesLock.Lock()
+	m.stopped = true
+
+	for _, s := range m.services {
+		if s.latch != nil {
+			s.stopLatch()
+		}
+		if s.logs != nil {
+			_ = s.logs.Close()
+		}
+	}
+	m.servicesLock.Unlock()
+
+	// Wait, without holding the services lock, all latch runs'
+	// goroutines to exit, so that they cannot outlive the manager.
+	for _, tomb := range m.latchTombs {
+		tomb.Kill(nil)
+		_ = tomb.Wait()
+	}
 }
 
 type ServiceInfo struct {
@@ -446,10 +454,12 @@ func (m *ServiceManager) WriteMetrics(writer metrics.Writer) error {
 }
 
 // Prune cleans up the in-memory serviceData:
-//   - It removes the serviceData if a service is inactive and its currentSince is older than pruneWait.
-//   - If the number of inactive serviceData entries is still more than maxServiceData, remove inactive services'
-//     serviceData even if they are not older than pruneWait. Inactive services are sorted by currentSince,
-//     and remove the older ones first.
+//   - It removes the serviceData if a service is inactive and its
+//     currentSince is older than pruneWait.
+//   - If the number of inactive serviceData entries is still more than
+//     maxServiceData, remove inactive services' serviceData even if they
+//     are not older than pruneWait. Inactive services are sorted by
+//     currentSince, and remove the older ones first.
 func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	m.servicesLock.Lock()
 	defer m.servicesLock.Unlock()
@@ -458,8 +468,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	pruneLimit := now.Add(-pruneWait)
 	for name, s := range m.services {
 		if stateToStatus(s.state) == StatusInactive && s.currentSince.Before(pruneLimit) {
-			s.tomb.Kill(nil)
-			delete(m.services, name)
+			m.removeService(name)
 		}
 	}
 
@@ -475,8 +484,7 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 		})
 		excess := max(len(inactive)-maxServiceData, 0)
 		for i := range excess {
-			inactive[i].tomb.Kill(nil)
-			delete(m.services, inactive[i].config.Name)
+			m.removeService(inactive[i].config.Name)
 		}
 	}
 }

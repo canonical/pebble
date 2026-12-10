@@ -24,7 +24,6 @@ import (
 
 	. "gopkg.in/check.v1"
 
-	"github.com/canonical/pebble/internals/overlord/checkstate"
 	"github.com/canonical/pebble/internals/overlord/servstate"
 	"github.com/canonical/pebble/internals/overlord/state"
 )
@@ -159,6 +158,27 @@ checks:
             command: "true"
 `
 
+// latchFailureLayer is like latchLayer, but with a single latch check
+// that also has an on-check-failure action, so tests can trigger
+// check failures for a latching or running service.
+const latchFailureLayer = `
+services:
+    latch1:
+        override: replace
+        command: %s
+        kill-delay: 100ms
+        on-failure: ignore
+        on-check-success:
+            chk1: latch
+        on-check-failure:
+            chk1: restart
+checks:
+    chk1:
+        override: replace
+        exec:
+            command: "true"
+`
+
 func (s *S) TestLatchChecks(c *C) {
 	s.newServiceManager(c)
 	w := s.newFakeCheckWaiters()
@@ -198,6 +218,60 @@ func (s *S) TestLatchChecks(c *C) {
 	// Latching cancels the waiters.
 	waiterCanceled(c, waiters[0])
 	waiterCanceled(c, waiters[1])
+}
+
+// TestOnCheckFailureIgnoredWhileLatching pins the deliberate behavior
+// that on-check-failure actions are not applied to a service that is
+// still latching. Latch checks are essentially readiness checks, so
+// they may fail a few times before the service latches: for example,
+// a check can depend on another service that is not ready yet. While
+// the service is waiting for its checks, it would be pointless to
+// restart it, and wrong to shut it down. The second half of the test
+// shows that the same failure is acted on once the service has
+// latched, so the first half is meaningful.
+func (s *S) TestOnCheckFailureIgnoredWhileLatching(c *C) {
+	s.newServiceManager(c)
+	w := s.newFakeCheckWaiters()
+	s.planAddLayer(c, fmt.Sprintf(latchFailureLayer, "sleep 100"))
+	s.planChanged(c)
+
+	chg := s.startServicesNoWait(c, [][]string{{"latch1"}})
+	waiters := w.next(c, 1)
+
+	// Check failure while the service is latching: the restart action
+	// must not be applied.
+	s.manager.CheckFailed("chk1")
+	svc := s.serviceByName(c, "latch1")
+	c.Check(svc.Current, Equals, servstate.StatusActive)
+	c.Check(svc.Latching, Equals, true)
+	w.assertNoMoreWaits(c)
+
+	// Let the service latch and reach the running state.
+	waiters[0].result <- nil
+	waitChangeReady(c, s.runner, chg, "Start test")
+	svc = s.serviceByName(c, "latch1")
+	c.Check(svc.Current, Equals, servstate.StatusActive)
+	c.Check(svc.Latching, Equals, false)
+
+	// The same failure now applies the restart action: the process is
+	// killed, and the restart's new bring-up must latch again (a new
+	// waiter appears; a restart is the only path that would produce
+	// one, so w.next would time out if the action had been ignored).
+	s.manager.CheckFailed("chk1")
+	waiters2 := w.next(c, 1)
+
+	// The restart goes through the backoff machinery, and the new
+	// bring-up goes through latching rather than straight to running.
+	c.Check(s.manager.BackoffNum("latch1"), Equals, 1)
+	s.waitUntilService(c, "latch1", func(svc *servstate.ServiceInfo) bool {
+		return svc.Latching
+	})
+	w.assertNoMoreWaits(c)
+
+	waiters2[0].result <- nil
+	s.waitUntilService(c, "latch1", func(svc *servstate.ServiceInfo) bool {
+		return svc.Current == servstate.StatusActive && !svc.Latching
+	})
 }
 
 func (s *S) TestLatchStopWhileLatching(c *C) {
@@ -425,32 +499,6 @@ func (s *S) TestLatchCheckWaitError(c *C) {
 	waitChangeReady(c, s.runner, chg, "Start test")
 }
 
-func (s *S) TestLatchCheckRemoved(c *C) {
-	s.newServiceManager(c)
-	w := s.newFakeCheckWaiters()
-	s.planAddLayer(c, fmt.Sprintf(latchLayer, "sleep 10"))
-	s.planChanged(c)
-
-	chg := s.startServicesNoWait(c, [][]string{{"latch1"}})
-	waiters := w.next(c, 2)
-
-	// A check removed from the plan is no longer required to latch, but
-	// the other latch check must still succeed.
-	waiters[0].result <- &checkstate.ChecksNotFound{Names: []string{"chk1"}}
-	time.Sleep(50 * time.Millisecond)
-	c.Check(s.serviceByName(c, "latch1").Latching, Equals, true)
-	assertNotReady(c, chg)
-
-	waiters[1].result <- nil
-	waitChangeReady(c, s.runner, chg, "Start test")
-	s.st.Lock()
-	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
-	s.st.Unlock()
-	c.Check(s.serviceByName(c, "latch1").Latching, Equals, false)
-	waiterCanceled(c, waiters[0])
-	waiterCanceled(c, waiters[1])
-}
-
 // waitRunningCmd waits until the service is in the running state with a
 // process other than notPID, and returns the new process's PID.
 func (s *S) waitRunningCmd(c *C, service string, notPID int) int {
@@ -464,7 +512,7 @@ func (s *S) waitRunningCmd(c *C, service string, notPID int) int {
 	return 0
 }
 
-func (s *S) TestLatchBackoffAfterRunningSkipsLatch(c *C) {
+func (s *S) TestLatchBackoffAfterRunningRelatches(c *C) {
 	s.newServiceManager(c)
 	w := s.newFakeCheckWaiters()
 	exitPath := filepath.Join(s.dir, "exit")
@@ -504,9 +552,11 @@ checks:
 	err := os.WriteFile(exitPath, nil, 0o644)
 	c.Assert(err, IsNil)
 
-	// The restarted process goes straight to running. If it re-ran the
-	// bring-up instead, it would sit in latching on the fake waiter and
-	// never reach running.
+	// The restarted process is brought up from scratch: after its okay
+	// delay it must latch again before it's considered running.
+	waiters2 := w.next(c, 1)
+	c.Check(s.serviceByName(c, "latch1").Latching, Equals, true)
+	waiters2[0].result <- nil
 	s.waitRunningCmd(c, "latch1", pid)
 	c.Check(s.manager.BackoffNum("latch1"), Equals, 1)
 	c.Check(s.serviceByName(c, "latch1").Latching, Equals, false)
