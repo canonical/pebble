@@ -15,12 +15,18 @@
 package timeutil_test
 
 import (
+	"testing"
 	"time"
 
 	"gopkg.in/check.v1"
 
+	"github.com/canonical/pebble/internals/testutil"
 	"github.com/canonical/pebble/internals/timeutil"
 )
+
+func Test(t *testing.T) {
+	testutil.PrintGoroutineLeaks(t, check.TestingT)
+}
 
 type humanSuite struct {
 	beforeDSTbegins, afterDSTbegins, beforeDSTends, afterDSTends time.Time

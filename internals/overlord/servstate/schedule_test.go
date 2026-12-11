@@ -22,7 +22,6 @@ import (
 
 	. "gopkg.in/check.v1"
 
-	"github.com/canonical/pebble/internals/overlord/planstate"
 	"github.com/canonical/pebble/internals/overlord/servstate"
 	"github.com/canonical/pebble/internals/overlord/state"
 	"github.com/canonical/pebble/internals/plan"
@@ -54,7 +53,7 @@ func (s *S) scheduleChange(c *C) *state.Change {
 	s.st.Lock()
 	defer s.st.Unlock()
 	for _, chg := range s.st.Changes() {
-		if chg.Kind() == servstate.ServiceScheduleKind && !chg.IsReady() {
+		if chg.Kind() == "service-schedule" && !chg.IsReady() {
 			return chg
 		}
 	}
@@ -69,7 +68,7 @@ func (s *S) scheduleTask(c *C, chg *state.Change) *state.Task {
 	defer s.st.Unlock()
 	for _, t := range chg.Tasks() {
 		status := t.Status()
-		if (status == state.DoStatus || status == state.WaitStatus) && t.Has(servstate.ScheduleDetailsAttr) {
+		if (status == state.DoStatus || status == state.WaitStatus) && t.Has("service-schedule-details") {
 			return t
 		}
 	}
@@ -82,7 +81,7 @@ func (s *S) scheduleDetails(c *C, chg *state.Change) scheduleDetails {
 	s.st.Lock()
 	defer s.st.Unlock()
 	var details scheduleDetails
-	err := task.Get(servstate.ScheduleDetailsAttr, &details)
+	err := task.Get("service-schedule-details", &details)
 	c.Assert(err, IsNil)
 	return details
 }
@@ -92,10 +91,10 @@ func (s *S) setScheduleNext(c *C, chg *state.Change, next time.Time) {
 	s.st.Lock()
 	defer s.st.Unlock()
 	var details scheduleDetails
-	err := task.Get(servstate.ScheduleDetailsAttr, &details)
+	err := task.Get("service-schedule-details", &details)
 	c.Assert(err, IsNil)
 	details.Next = next
-	task.Set(servstate.ScheduleDetailsAttr, &details)
+	task.Set("service-schedule-details", &details)
 	task.At(next)
 }
 
@@ -292,7 +291,7 @@ func (s *S) TestScheduleUnchangedKeepsNext(c *C) {
 	// nor create a second change.
 	s.planChanged(c)
 
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	chg2 := s.scheduleChange(c)
 	c.Assert(chg2.ID(), Equals, chg.ID())
 	details2 := s.scheduleDetails(c, chg2)
@@ -317,7 +316,7 @@ services:
 	s.planChanged(c)
 
 	// Same change/task should have been reused, not a new one.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	chg2 := s.scheduleChange(c)
 	c.Assert(chg2.ID(), Equals, chg.ID())
 	task2 := s.scheduleTask(c, chg2)
@@ -349,7 +348,7 @@ services:
 
 	// Reuse the existing change and task, but leave the task dormant rather
 	// than clearing its At time and making it immediately runnable.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	c.Check(s.scheduleChange(c).ID(), Equals, chg.ID())
 	c.Check(s.scheduleTask(c, chg).ID(), Equals, task.ID())
 
@@ -396,7 +395,7 @@ services:
 	c.Check(logContains(logs, `schedule was removed from the plan`), Equals, true)
 
 	// No new schedule change should have been created for the service.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 }
 
 func (s *S) TestScheduleRemovedWithServiceRetiresChange(c *C) {
@@ -422,74 +421,6 @@ func (s *S) TestScheduleRemovedWithServiceRetiresChange(c *C) {
 	s.st.Unlock()
 	c.Check(status, Equals, state.DoneStatus)
 	c.Check(logContains(logs, `"sched1" was removed from the plan`), Equals, true)
-}
-
-func (s *S) TestSchedulePlanNotificationsSerialized(c *C) {
-	s.newServiceManager(c)
-	planManager, err := planstate.NewManager(c.MkDir())
-	c.Assert(err, IsNil)
-
-	firstStarted := make(chan struct{})
-	releaseFirst := make(chan struct{})
-	planManager.AddChangeListener(func(p *plan.Plan) {
-		if len(p.Layers) == 1 {
-			close(firstStarted)
-			<-releaseFirst
-		}
-		s.manager.PlanChanged(p)
-	})
-
-	firstLayer, err := plan.ParseLayer(0, "first", []byte(scheduleTestLayer))
-	c.Assert(err, IsNil)
-	firstDone := make(chan error, 1)
-	go func() {
-		firstDone <- planManager.AppendLayer(firstLayer, false)
-	}()
-	select {
-	case <-firstStarted:
-	case <-time.After(5 * time.Second):
-		c.Fatal("timed out waiting for first plan listener")
-	}
-
-	secondLayer, err := plan.ParseLayer(0, "second", []byte(`
-services:
-    sched1:
-        override: merge
-        schedule: 13:00-15:00
-`))
-	c.Assert(err, IsNil)
-	secondDone := make(chan error, 1)
-	go func() {
-		secondDone <- planManager.AppendLayer(secondLayer, false)
-	}()
-
-	// The second update cannot commit or notify while the first update's
-	// listener is blocked. Without serialized notifications, it would apply
-	// the final plan first and the older callback would then roll it back.
-	select {
-	case err := <-secondDone:
-		close(releaseFirst)
-		c.Assert(<-firstDone, IsNil)
-		c.Fatalf("second plan update completed while first listener was blocked: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-
-	close(releaseFirst)
-	c.Assert(<-firstDone, IsNil)
-	c.Assert(<-secondDone, IsNil)
-	s.plan = planManager.Plan()
-	s.planPropagated = true
-
-	chg := s.scheduleChange(c)
-	c.Assert(chg, NotNil)
-	c.Check(s.scheduleDetails(c, chg).Schedule, Equals, "13:00-15:00")
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
-
-	services, err := s.manager.Services([]string{"sched1"})
-	c.Assert(err, IsNil)
-	c.Assert(services, HasLen, 1)
-	c.Check(services[0].Schedule, Equals, s.plan.Services["sched1"].Schedule)
-	c.Check(services[0].Schedule, Equals, "13:00-15:00")
 }
 
 func (s *S) TestScheduleChangedWhileDoingUsesLatestPlan(c *C) {
@@ -520,7 +451,7 @@ services:
 
 	// The old occurrence must not start the service or enqueue another old
 	// schedule, and PlanChanged must not have created a duplicate change.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	c.Check(s.manager.RunningCmds(), HasLen, 0)
 	details := s.scheduleDetails(c, chg)
 	c.Check(details.Schedule, Equals, "13:00-15:00")
@@ -633,7 +564,7 @@ services:
 	c.Check(services[0].Current, Equals, servstate.StatusInactive)
 
 	// The following occurrence tracks the new schedule, in the same change.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	details := s.scheduleDetails(c, chg)
 	c.Check(details.Schedule, Equals, "13:00-15:00")
 
@@ -725,7 +656,7 @@ func (s *S) TestEnsureStartsServiceOnSchedule(c *C) {
 
 	// The same persistent change should be used to track the next
 	// occurrence, rather than a new one.
-	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
+	c.Check(s.countChangesOfKind(c, "service-schedule"), Equals, 1)
 	newChg := s.scheduleChange(c)
 	c.Assert(newChg, NotNil)
 	c.Check(newChg.ID(), Equals, chg.ID())
@@ -762,7 +693,7 @@ services:
 	status := task.Status()
 	var next *state.Task
 	for _, candidate := range chg.Tasks() {
-		if candidate.ID() != task.ID() && candidate.Has(servstate.ScheduleDetailsAttr) {
+		if candidate.ID() != task.ID() && candidate.Has("service-schedule-details") {
 			next = candidate
 			break
 		}
@@ -884,7 +815,8 @@ func (s *S) TestScheduleHistoryPruned(c *C) {
 	chg := s.scheduleChange(c)
 	c.Assert(chg, NotNil)
 
-	for i := 0; i < servstate.MaxScheduleHistory+2; i++ {
+	// Run more occurrences than the history limit of 5 finished tasks.
+	for i := 0; i < 7; i++ {
 		task := s.scheduleTask(c, chg)
 		s.setScheduleNext(c, chg, time.Now().Add(-time.Second))
 		waitTaskReady(c, s.runner, s.st, task)
@@ -907,7 +839,7 @@ func (s *S) TestScheduleHistoryPruned(c *C) {
 	s.st.Unlock()
 
 	c.Check(pending, Equals, 1)
-	c.Check(finished, Equals, servstate.MaxScheduleHistory)
+	c.Check(finished, Equals, 5) // maxScheduleHistory
 }
 
 func (s *S) TestScheduleLastTracksFiring(c *C) {

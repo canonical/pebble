@@ -23,21 +23,13 @@ import (
 	"github.com/canonical/pebble/internals/servicelog"
 )
 
-const (
-	ServiceScheduleKind = serviceScheduleKind
-	ScheduleDetailsAttr = scheduleDetailsAttr
-	MaxScheduleHistory  = maxScheduleHistory
-	StartedAttr         = startedAttr
-)
-
 var (
 	ScheduleShouldRunNow  = scheduleShouldRunNow
 	NextScheduleTime      = nextScheduleTime
 	NextScheduleTimeAfter = nextScheduleTimeAfter
+	CalculateNextBackoff  = calculateNextBackoff
+	GetAction             = getAction
 )
-
-var CalculateNextBackoff = calculateNextBackoff
-var GetAction = getAction
 
 func (m *ServiceManager) RunningCmds() map[string]*exec.Cmd {
 	m.servicesLock.Lock()

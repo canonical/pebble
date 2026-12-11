@@ -222,7 +222,7 @@ func pruneScheduleHistory(chg *state.Change, reserve int) {
 			break
 		}
 		if t.Status().Ready() {
-			chg.RemoveTask(t)
+			chg.RemoveReadyTask(t)
 			excess--
 		}
 	}

@@ -15,10 +15,10 @@ they expire. Using a tool like Certbot, we can fetch new certificates, but for
 this to help, we need Certbot to run before the certificate expires.
 
 (run-a-service-on-a-schedule)=
-## Run a service on a schedule
+## Ensure a service is started on a schedule
 
 To ensure a service is started, a schedule can be used to start the service.
-This is useful to either delay the start of a service or to ensure the service
+This is useful for either delaying the start of a service or ensuring the service
 is started if it was manually stopped.
 
 This is an example configuration for a scheduled start service that ensures the
@@ -30,16 +30,16 @@ services:
     override: replace
     command: daily.sh
     startup: disabled
-    schedule: 0:00 # Once per day at 0:00.
+    schedule: 0:00 # Start once per day at 0:00 if not already running.
 ```
 
 (run-a-service-as-a-cron-job)=
 ## Run a service as a cron job
 
-To run a service as a scheduled repeating one-shot service, it is required to
-set the `on-success` field to ignore when the service process exits.
+To run a service as a scheduled repeating one-shot service, set the `on-success`
+field to ignore when the service process exits.
 Since the schedule will eventually start the service again, it may be useful to
-set the `on-failure` field to ignore the failure.
+set the `on-failure` field to ignore the failure case as well.
 
 This is an example configuration for a cron job service:
 

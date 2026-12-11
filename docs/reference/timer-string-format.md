@@ -1,7 +1,7 @@
 # Timer string format
 
 Timer strings are used for configuring service `schedule`s. They follow the
-[schedule syntax](https://github.com/niemeyer/schedule-syntax), which selects **when** events happen by
+[schedule syntax](https://github.com/niemeyer/schedule-syntax), which selects *when* events happen by
 combining three dimensions: days of the year, weekdays, and times of the day.
 
 ## Syntax
@@ -15,7 +15,7 @@ months   = month [ "-" month ]
 month    = "jan" / "feb" / "mar" / "apr" / "may" / "jun" /
            "jul" / "aug" / "sep" / "oct" / "nov" / "dec"
 days     = day [ "-" day ]
-day      = 1*2DIGIT                                 ; 1 to 31
+day      = digit [ digit ]                          ; 1 to 31
 
 weekdays = weekday [ "-" weekday ]
 weekday  = wday [ pos ]
@@ -23,12 +23,17 @@ wday     = "sun" / "mon" / "tue" / "wed" / "thu" / "fri" / "sat"
 pos      = "1" / "2" / "3" / "4" / "5"              ; 5 is the last
 
 clock    = time / time "-" time [ "/" split ]
-time     = 1*2DIGIT ":" 2DIGIT                      ; 0:00 to 24:00
+time     = hour ":" minute                          ; 0:00 to 24:00
+hour     = digit [ digit ]                          ; 0 to 24
+minute   = digit digit                              ; 00 to 59
 split    = count [ "s" / "m" / "h" ]
-count    = 1*5DIGIT                                 ; 1 to 99999
+count    = digit [ digit ] [ digit ] [ digit ] [ digit ] ; 1 to 99999
+
+digit    = "0" / "1" / "2" / "3" / "4" / "5" / "6" / "7" / "8" / "9"
 ```
 
 Clock times are always specified in 24H format, in the system's local time.
+Names and letters are case sensitive and must be specified in lower case.
 
 ## Examples
 
@@ -121,7 +126,9 @@ Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa
 28 29 30 31            25 26 27 28 29 30 31
 ```
 
-In the above context, `mon1-fri` describes a span from the 5th of August to the 9th of August, while `mon-fri1` covers the 29th of July until the 2nd of August.
+In the above context, `mon1-fri` in July would be Monday 1st of July through to Friday 5th of July. With the same schedule in August, it would, as expected, be Monday 5th of August through to Friday 9th of August.
+
+However, with `mon-fri1`, this may seem counter-intuitive, for August it covers the Monday 29th of July until the Friday 2nd of August.
 
 ### Times of day
 

@@ -50,11 +50,10 @@ services:
         # use.
         # 
         # Examples:
-        # - `00:00-24:00/24` - Every hour on the hour
-        # - `00:00-24:00/48` - Every 30 minutes
-        # - `00:00-24:00/96` - Every 15 minutes
-        # - `12:00-13:00/12` - Every 5 minutes from 12:00 to 13:00
-        # - `23:00`          - Every day at 23:00
+        # - "0:00-24:00/1h"        - Every hour on the hour
+        # - "mon,10:00,,fri,15:00" - Mondays at 10:00, Fridays at 15:00
+        # - "fri5,23:00"           - Last Friday of the month, at 23:00
+        # - `23:00`                - Every day at 23:00
         schedule: <timer string>
 
         # (Optional) A list of other services in the plan that this service
