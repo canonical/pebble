@@ -15,12 +15,18 @@
 package timeutil_test
 
 import (
+	"testing"
 	"time"
 
 	"gopkg.in/check.v1"
 
+	"github.com/canonical/pebble/internals/testutil"
 	"github.com/canonical/pebble/internals/timeutil"
 )
+
+func Test(t *testing.T) {
+	testutil.PrintGoroutineLeaks(t, check.TestingT)
+}
 
 type humanSuite struct {
 	beforeDSTbegins, afterDSTbegins, beforeDSTends, afterDSTends time.Time
@@ -40,7 +46,7 @@ func (s *humanSuite) SetUpSuite(c *check.C) {
 	s.beforeDSTends = time.Date(2017, 10, 29, 0, 59, 0, 0, loc).Add(60 * time.Minute)
 	s.afterDSTends = time.Date(2017, 10, 29, 1, 1, 0, 0, loc)
 
-	// sanity check
+	// validity check
 	c.Check(s.beforeDSTbegins.Format("MST"), check.Equals, s.afterDSTends.Format("MST"))
 	c.Check(s.beforeDSTbegins.Format("MST"), check.Equals, "GMT")
 	c.Check(s.afterDSTbegins.Format("MST"), check.Equals, s.beforeDSTends.Format("MST"))

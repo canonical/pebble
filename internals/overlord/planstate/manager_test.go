@@ -537,6 +537,74 @@ services:
 	c.Assert(calls, Equals, 5)
 }
 
+func (ps *planSuite) TestChangeListenerNotificationsSerialized(c *C) {
+	manager, err := planstate.NewManager(ps.layersDir)
+	c.Assert(err, IsNil)
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var notified [][]string
+	manager.AddChangeListener(func(p *plan.Plan) {
+		if len(p.Layers) == 1 {
+			close(firstStarted)
+			<-releaseFirst
+		}
+		var labels []string
+		for _, layer := range p.Layers {
+			labels = append(labels, layer.Label)
+		}
+		notified = append(notified, labels)
+	})
+
+	firstLayer := ps.parseLayer(c, 0, "first", `
+services:
+    svc1:
+        override: replace
+        command: /bin/sh
+`)
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- manager.AppendLayer(firstLayer, false)
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		c.Fatal("timed out waiting for first plan listener")
+	}
+
+	secondLayer := ps.parseLayer(c, 0, "second", `
+services:
+    svc1:
+        override: merge
+        command: /bin/sh -c "echo second"
+`)
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- manager.AppendLayer(secondLayer, false)
+	}()
+
+	// The second update cannot notify (and so return) while the first
+	// update's listener is blocked. Without serialized notifications, the
+	// listener would see the final plan first and then the older one.
+	select {
+	case err := <-secondDone:
+		close(releaseFirst)
+		c.Assert(<-firstDone, IsNil)
+		c.Fatalf("second plan update completed while first listener was blocked: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(releaseFirst)
+	c.Assert(<-firstDone, IsNil)
+	c.Assert(<-secondDone, IsNil)
+
+	c.Check(notified, DeepEquals, [][]string{
+		{"first"},
+		{"first", "second"},
+	})
+	c.Check(manager.Plan().Services["svc1"].Command, Equals, `/bin/sh -c "echo second"`)
+}
+
 func (ps *planSuite) TestAppendLayersWithoutInner(c *C) {
 	plan.RegisterSectionExtension(testField, testExtension{})
 	defer plan.UnregisterSectionExtension(testField)
