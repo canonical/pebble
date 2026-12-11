@@ -166,7 +166,7 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 	currentPlan := m.getPlan()
 	config, ok := currentPlan.Services[request.Name]
 	if occurrence != nil {
-		if reason := staleScheduledStart(config, occurrence); reason != "" {
+		if reason := staleScheduledStartReason(config, occurrence); reason != "" {
 			addTaskLog(task, reason)
 			return nil
 		}

@@ -53,7 +53,7 @@ services:
         # - `00:00-24:00/24` - Every hour on the hour
         # - `00:00-24:00/48` - Every 30 minutes
         # - `00:00-24:00/96` - Every 15 minutes
-        # - `12:00-13:00/12` - Every 5 minutes from 12:00 to 13:10
+        # - `12:00-13:00/12` - Every 5 minutes from 12:00 to 13:00
         # - `23:00`          - Every day at 23:00
         schedule: <timer string>
 

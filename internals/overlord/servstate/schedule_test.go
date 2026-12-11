@@ -393,7 +393,7 @@ services:
 	s.st.Unlock()
 	c.Check(ready, Equals, true)
 	c.Check(status, Equals, state.DoneStatus)
-	c.Check(logContains(logs, "unscheduled"), Equals, true)
+	c.Check(logContains(logs, `schedule was removed from the plan`), Equals, true)
 
 	// No new schedule change should have been created for the service.
 	c.Check(s.countChangesOfKind(c, servstate.ServiceScheduleKind), Equals, 1)
@@ -421,8 +421,7 @@ func (s *S) TestScheduleRemovedWithServiceRetiresChange(c *C) {
 	logs := task.Log()
 	s.st.Unlock()
 	c.Check(status, Equals, state.DoneStatus)
-	c.Check(logContains(logs, "unscheduled"), Equals, true)
-	c.Check(logContains(logs, "removed from the plan"), Equals, true)
+	c.Check(logContains(logs, `"sched1" was removed from the plan`), Equals, true)
 }
 
 func (s *S) TestSchedulePlanNotificationsSerialized(c *C) {
@@ -567,7 +566,7 @@ services:
 	s.st.Unlock()
 	c.Check(tasks, HasLen, 1)
 	c.Check(changeStatus, Equals, state.DoneStatus)
-	c.Check(logContains(logs, "unscheduled"), Equals, true)
+	c.Check(logContains(logs, `schedule was removed from the plan`), Equals, true)
 }
 
 // pauseScheduledStart makes the next scheduled start (only) pause after it has been
@@ -692,7 +691,7 @@ services:
 	s.st.Unlock()
 	c.Check(changeStatus, Equals, state.DoneStatus)
 	c.Check(pending, Equals, 0)
-	c.Check(logContains(logs, "unscheduled"), Equals, true)
+	c.Check(logContains(logs, `schedule was removed from the plan`), Equals, true)
 }
 
 // -- Ensure behaviour --

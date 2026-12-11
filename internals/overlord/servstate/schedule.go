@@ -17,7 +17,8 @@ package servstate
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/canonical/pebble/internals/logger"
@@ -177,20 +178,6 @@ func newScheduledStartTask(st *state.State, name, scheduleStr string, next, last
 	return task
 }
 
-// serviceScheduleChange creates the long-lived change used to track name's
-// scheduled starts, with a single pending task tracking the occurrence at
-// next, and returns the change ID.
-// The caller must hold the state lock.
-func serviceScheduleChange(st *state.State, name, scheduleStr string, next time.Time) string {
-	task := newScheduledStartTask(st, name, scheduleStr, next, time.Time{})
-
-	changeSummary := fmt.Sprintf("Schedule service %q", name)
-	change := st.NewChange(serviceScheduleKind, changeSummary)
-	change.Set(scheduleNoPruneAttr, true)
-	change.AddTask(task)
-	return change.ID()
-}
-
 // pendingScheduleTask returns the task in a service-schedule change that's
 // still waiting for its scheduled time to arrive, or is dormant because the
 // schedule has no next occurrence, or nil if there is currently none.
@@ -201,32 +188,17 @@ func serviceScheduleChange(st *state.State, name, scheduleStr string, next time.
 // occurrence is added before the current one finishes, so there's a brief
 // window with two unready tasks in the change (the one being processed, and
 // the newly-added pending one) rather than none.
-func pendingScheduleTask(chg *state.Change) *state.Task {
+func pendingScheduleTask(chg *state.Change, excludeTaskID string) *state.Task {
 	for _, t := range chg.Tasks() {
+		if t.ID() == excludeTaskID {
+			continue
+		}
 		status := t.Status()
 		if (status == state.DoStatus || status == state.WaitStatus) && t.Has(scheduleDetailsAttr) {
 			return t
 		}
 	}
 	return nil
-}
-
-// scheduleHasPendingTask reports whether chg already has a task (other than
-// exclude) tracking a following occurrence, i.e. one still waiting for its
-// scheduled time (or dormant). A previous occurrence that's still Doing (for
-// example, waiting out the okay delay after starting the service) doesn't
-// count, as it has already queued exclude as its following occurrence.
-func scheduleHasPendingTask(chg *state.Change, exclude *state.Task) bool {
-	for _, t := range chg.Tasks() {
-		if t.ID() == exclude.ID() {
-			continue
-		}
-		status := t.Status()
-		if (status == state.DoStatus || status == state.WaitStatus) && t.Has(scheduleDetailsAttr) {
-			return true
-		}
-	}
-	return false
 }
 
 // pruneScheduleHistory removes the oldest finished (Done or Error) tasks
@@ -238,15 +210,21 @@ func scheduleHasPendingTask(chg *state.Change, exclude *state.Task) bool {
 // The caller must hold the state lock.
 func pruneScheduleHistory(chg *state.Change, reserve int) {
 	tasks := chg.Tasks()
-	finished := make([]*state.Task, 0, len(tasks))
+	ready := 0
 	for _, t := range tasks {
 		if t.Status().Ready() {
-			finished = append(finished, t)
+			ready++
 		}
 	}
-	excess := len(finished) + reserve - maxScheduleHistory
-	for i := range excess {
-		chg.RemoveTask(finished[i])
+	excess := ready + reserve - maxScheduleHistory
+	for _, t := range tasks {
+		if excess <= 0 {
+			break
+		}
+		if t.Status().Ready() {
+			chg.RemoveTask(t)
+			excess--
+		}
 	}
 }
 
@@ -284,15 +262,12 @@ func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *sc
 	currentPlan := m.getPlan()
 	config, inPlan := currentPlan.Services[details.ServiceName]
 	if !inPlan || config.Schedule == "" {
-		reason := "its schedule was removed from the plan"
-		if !inPlan {
-			reason = "it was removed from the plan"
-		}
-		task.Logf("Service %q unscheduled: %s; no more scheduled starts.", details.ServiceName, reason)
+		reason := scheduleChangeReason(details.ServiceName, details.Schedule, config)
+		task.Logf("%s; no more scheduled starts", reason)
 		if chg := task.Change(); chg != nil {
 			// A successor may already exist if Pebble restarted after queueing
 			// it. Retire it here as PlanChanged will skip the ready change.
-			if next := pendingScheduleTask(chg); next != nil {
+			if next := pendingScheduleTask(chg, ""); next != nil {
 				next.SetStatus(state.DoneStatus)
 			}
 			chg.SetStatus(state.DoneStatus)
@@ -327,12 +302,12 @@ func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *sc
 	// track. The pending-task check guards against doing this twice for the
 	// same occurrence, in case Pebble restarted between queuing the next
 	// occurrence and finishing this task.
-	if chg := task.Change(); chg != nil && !scheduleHasPendingTask(chg, task) {
+	if chg := task.Change(); chg != nil && pendingScheduleTask(chg, task.ID()) == nil {
 		next := newScheduledStartTask(m.state, details.ServiceName, details.Schedule, following, last)
 		// TaskRunner aborts the failed task's lane when a start fails. Keep
 		// every occurrence in a separate lane so the following occurrence
 		// survives and the long-lived schedule change remains pending.
-		next.JoinLane(task.Lanes()[0] + 1)
+		next.JoinLane(m.state.NewLane())
 		chg.AddTask(next)
 		pruneScheduleHistory(chg, 1)
 		m.state.EnsureBefore(0)
@@ -344,23 +319,23 @@ func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *sc
 	}
 
 	if scheduleChanged {
-		task.Logf("Schedule for service %q changed from %q to %q; skipped scheduled start at %s; %s.",
-			details.ServiceName, oldSchedule, details.Schedule, missed.Format(time.RFC3339), followingMsg)
+		reason := scheduleChangeReason(details.ServiceName, oldSchedule, config)
+		task.Logf("%s; skipped scheduled start at %s; %s", reason, missed.Format(time.RFC3339), followingMsg)
 		return nil, true, nil
 	}
 
 	if !fire {
-		task.Logf("Skipped scheduled start at %s for service %q (missed by too long); %s.",
+		task.Logf("Skipped scheduled start at %s for service %q (missed by too long); %s",
 			missed.Format(time.RFC3339), details.ServiceName, followingMsg)
 		return nil, true, nil
 	}
 
 	if now.Sub(missed) > scheduleMissThreshold {
-		task.Logf("Missed scheduled start at %s for service %q; starting it now.",
+		task.Logf("Missed scheduled start at %s for service %q; starting it now",
 			missed.Format(time.RFC3339), details.ServiceName)
 	}
 	if m.serviceIsActive(details.ServiceName) {
-		task.Logf("Service %q is already running; %s.", details.ServiceName, followingMsg)
+		task.Logf("Service %q is already running; %s", details.ServiceName, followingMsg)
 		return nil, true, nil
 	}
 
@@ -372,21 +347,28 @@ func (m *ServiceManager) prepareScheduledStart(task *state.Task) (occurrence *sc
 // is initiated. It can be faked during testing.
 var scheduledStartPrepared = func() {}
 
-// staleScheduledStart reports why a scheduled occurrence must not start under
+// staleScheduledStartReason reports why a scheduled occurrence must not start under
 // the given plan config for its service (nil if the service is not in the
 // plan), or returns an empty string if the occurrence is still current.
-func staleScheduledStart(config *plan.Service, occurrence *scheduleDetails) string {
-	at := occurrence.Next.Format(time.RFC3339)
+func staleScheduledStartReason(config *plan.Service, occurrence *scheduleDetails) string {
+	reason := scheduleChangeReason(occurrence.ServiceName, occurrence.Schedule, config)
+	if reason == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s; skipped scheduled start at %s.", reason, occurrence.Next.Format(time.RFC3339))
+}
+
+// scheduleChangeReason describes how the plan config for a service (nil if
+// the service is not in the plan) differs from the given schedule, or
+// returns an empty string if the schedule is unchanged.
+func scheduleChangeReason(name, schedule string, config *plan.Service) string {
 	switch {
 	case config == nil:
-		return fmt.Sprintf("Service %q unscheduled: it was removed from the plan; skipped scheduled start at %s.",
-			occurrence.ServiceName, at)
+		return fmt.Sprintf("Service %q was removed from the plan", name)
 	case config.Schedule == "":
-		return fmt.Sprintf("Service %q unscheduled: its schedule was removed from the plan; skipped scheduled start at %s.",
-			occurrence.ServiceName, at)
-	case config.Schedule != occurrence.Schedule:
-		return fmt.Sprintf("Schedule for service %q changed from %q to %q; skipped scheduled start at %s.",
-			occurrence.ServiceName, occurrence.Schedule, config.Schedule, at)
+		return fmt.Sprintf("Service %q schedule was removed from the plan", name)
+	case config.Schedule != schedule:
+		return fmt.Sprintf("Schedule for service %q changed from %q to %q", name, schedule, config.Schedule)
 	}
 	return ""
 }
@@ -404,7 +386,7 @@ func (m *ServiceManager) scheduleChanged(newPlan *plan.Plan) {
 		if change.Kind() != serviceScheduleKind || change.IsReady() {
 			continue
 		}
-		task := pendingScheduleTask(change)
+		task := pendingScheduleTask(change, "")
 		if task == nil {
 			// A scheduled start that is already Doing will be reconciled with
 			// the latest plan by prepareScheduledStart. Still record it as
@@ -439,11 +421,7 @@ func (m *ServiceManager) scheduleChanged(newPlan *plan.Plan) {
 			// mark the pending task (and so the change) Done directly
 			// (rather than via change.Abort(), which would go through the
 			// Abort/Undo dance) since there's nothing to undo here.
-			reason := "its schedule was removed from the plan"
-			if !inPlan {
-				reason = "it was removed from the plan"
-			}
-			task.Logf("Service %q unscheduled: %s; no more scheduled starts.", details.ServiceName, reason)
+			task.Logf("%s; no more scheduled starts", scheduleChangeReason(details.ServiceName, details.Schedule, config))
 			task.SetStatus(state.DoneStatus)
 			change.SetStatus(state.DoneStatus)
 			shouldEnsure = true
@@ -466,8 +444,7 @@ func (m *ServiceManager) scheduleChanged(newPlan *plan.Plan) {
 		if !next.IsZero() {
 			nextMsg = fmt.Sprintf("next scheduled start at %s", next.Format(time.RFC3339))
 		}
-		task.Logf("Schedule for service %q changed from %q to %q; %s.",
-			details.ServiceName, details.Schedule, config.Schedule, nextMsg)
+		task.Logf("%s; %s", scheduleChangeReason(details.ServiceName, details.Schedule, config), nextMsg)
 		task.Set(scheduleDetailsAttr, &scheduleDetails{
 			ServiceName: details.ServiceName,
 			Schedule:    config.Schedule,
@@ -485,11 +462,7 @@ func (m *ServiceManager) scheduleChanged(newPlan *plan.Plan) {
 
 	// Start tracking schedules for services that are newly configured with
 	// one (and don't already have a change tracking them).
-	names := make([]string, 0, len(newPlan.Services))
-	for name := range newPlan.Services {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(newPlan.Services))
 	for _, name := range names {
 		config := newPlan.Services[name]
 		if existing[name] || config.Schedule == "" {
@@ -502,7 +475,13 @@ func (m *ServiceManager) scheduleChanged(newPlan *plan.Plan) {
 			logger.Noticef("Cannot parse schedule %q for service %q: %v", config.Schedule, name, err)
 			continue
 		}
-		serviceScheduleChange(m.state, name, config.Schedule, next)
+
+		task := newScheduledStartTask(m.state, name, config.Schedule, next, time.Time{})
+		summary := fmt.Sprintf("Schedule service %q", name)
+		change := m.state.NewChange(serviceScheduleKind, summary)
+		change.Set(scheduleNoPruneAttr, true)
+		change.AddTask(task)
+
 		shouldEnsure = true
 	}
 
@@ -541,7 +520,7 @@ func (m *ServiceManager) scheduledStarts() map[string]scheduleDetails {
 		if change.Kind() != serviceScheduleKind {
 			continue
 		}
-		task := pendingScheduleTask(change)
+		task := pendingScheduleTask(change, "")
 		if task == nil {
 			continue
 		}
