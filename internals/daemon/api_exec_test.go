@@ -474,6 +474,17 @@ func (s *execSuite) TestCommandNotFound(c *C) {
 	c.Check(execResp.Result["message"], Matches, "cannot find executable .*")
 }
 
+func (s *execSuite) TestNegativeTimeout(c *C) {
+	httpResp, execResp := execRequest(c, &client.ExecOptions{
+		Command: []string{"echo", "foo"},
+		Timeout: -time.Second,
+	})
+	c.Check(httpResp.StatusCode, Equals, http.StatusBadRequest)
+	c.Check(execResp.StatusCode, Equals, http.StatusBadRequest)
+	c.Check(execResp.Type, Equals, "error")
+	c.Check(execResp.Result["message"], Matches, "invalid timeout: duration must not be negative.*")
+}
+
 func (s *execSuite) TestUserGroupError(c *C) {
 	gid := os.Getgid()
 	httpResp, execResp := execRequest(c, &client.ExecOptions{
