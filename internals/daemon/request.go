@@ -15,6 +15,7 @@
 package daemon
 
 import (
+	"fmt"
 	"time"
 )
 
@@ -26,10 +27,18 @@ func parseOptionalTime(s string) (time.Time, error) {
 	return time.Parse(time.RFC3339, s)
 }
 
-// parseOptionalDuration parses a duration, or returns 0 if s is empty.
+// parseOptionalDuration parses a non-negative duration, or returns 0 if s is
+// empty.
 func parseOptionalDuration(s string) (time.Duration, error) {
 	if s == "" {
 		return 0, nil
 	}
-	return time.ParseDuration(s)
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, err
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("duration must not be negative, got %q", s)
+	}
+	return d, nil
 }
