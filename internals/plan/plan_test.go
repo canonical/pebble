@@ -205,9 +205,10 @@ var planTests = []planTest{{
 				Startup:  plan.StartupUnknown,
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}, {
 		Order:       1,
 		Label:       "layer-1",
@@ -256,9 +257,10 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}},
 	result: &plan.Layer{
 		Summary:     "Simple override layer.",
@@ -336,9 +338,10 @@ var planTests = []planTest{{
 				BackoffLimit:  plan.OptionalDuration{Value: defaultBackoffLimit},
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 	start: map[string][]string{
 		"srv1": {"srv2", "srv1", "srv3"},
@@ -399,9 +402,10 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}},
 }, {
 	summary: "Unknown keys are not accepted",
@@ -610,9 +614,10 @@ var planTests = []planTest{{
 				Command:  `cmd -v [ --foo bar -e "x [ y ] z" ]`,
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}},
 }, {
 	summary: `Invalid service command: cannot have any arguments after [ ... ] group`,
@@ -724,8 +729,9 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Checks override replace works correctly",
@@ -802,8 +808,9 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Checks override merge works correctly",
@@ -886,8 +893,9 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Timeout is capped at period",
@@ -916,8 +924,9 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Unset timeout is capped at period",
@@ -945,8 +954,9 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "One of http, tcp, or exec must be present for check",
@@ -1120,7 +1130,8 @@ var planTests = []planTest{{
 				Override: plan.MergeOverride,
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Overriding log targets",
@@ -1200,7 +1211,8 @@ var planTests = []planTest{{
 				Override: plan.MergeOverride,
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}, {
 		Label: "layer-1",
 		Order: 1,
@@ -1232,7 +1244,8 @@ var planTests = []planTest{{
 				Override: plan.MergeOverride,
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}},
 	result: &plan.Layer{
 		Services: map[string]*plan.Service{
@@ -1272,7 +1285,8 @@ var planTests = []planTest{{
 				Override: plan.MergeOverride,
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Log target name must not be empty",
@@ -1403,7 +1417,8 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}, {
 		Order:    1,
 		Label:    "layer-1",
@@ -1429,7 +1444,8 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	}},
 	result: &plan.Layer{
 		Services: map[string]*plan.Service{},
@@ -1457,7 +1473,8 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Sections: map[string]plan.Section{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Reserved log target labels",
@@ -1506,9 +1523,10 @@ var planTests = []planTest{{
 				},
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
-		Sections:   map[string]plan.Section{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
+		Sections:      map[string]plan.Section{},
 	},
 }, {
 	summary: "Three layers missing command",
@@ -1578,11 +1596,12 @@ func (s *S) TestParseLayer(c *C) {
 			}
 			if err == nil {
 				p := &plan.Plan{
-					Layers:     sup.Layers,
-					Services:   result.Services,
-					Checks:     result.Checks,
-					LogTargets: result.LogTargets,
-					Sections:   result.Sections,
+					Layers:        sup.Layers,
+					Services:      result.Services,
+					Checks:        result.Checks,
+					LogTargets:    result.LogTargets,
+					TrustContexts: result.TrustContexts,
+					Sections:      result.Sections,
 				}
 				err = p.Validate()
 			}
@@ -1621,11 +1640,12 @@ services:
 	c.Assert(err, IsNil)
 	layers := []*plan.Layer{layer1, layer2}
 	p := &plan.Plan{
-		Layers:     layers,
-		Services:   combined.Services,
-		Checks:     combined.Checks,
-		LogTargets: combined.LogTargets,
-		Sections:   combined.Sections,
+		Layers:        layers,
+		Services:      combined.Services,
+		Checks:        combined.Checks,
+		LogTargets:    combined.LogTargets,
+		TrustContexts: combined.TrustContexts,
+		Sections:      combined.Sections,
 	}
 	err = p.Validate()
 	c.Assert(err, ErrorMatches, `services in before/after loop: .*`)
@@ -1662,11 +1682,12 @@ services:
 	c.Assert(err, IsNil)
 	layers := []*plan.Layer{layer1, layer2}
 	p := &plan.Plan{
-		Layers:     layers,
-		Services:   combined.Services,
-		Checks:     combined.Checks,
-		LogTargets: combined.LogTargets,
-		Sections:   combined.Sections,
+		Layers:        layers,
+		Services:      combined.Services,
+		Checks:        combined.Checks,
+		LogTargets:    combined.LogTargets,
+		TrustContexts: combined.TrustContexts,
+		Sections:      combined.Sections,
 	}
 	err = p.Validate()
 	c.Check(err, ErrorMatches, `plan must define "command" for service "srv1"`)
@@ -2033,55 +2054,60 @@ func (s *S) TestMergeServiceContextBadService(c *C) {
 func (s *S) TestMergeServiceContextNoOverrides(c *C) {
 	userID, groupID := 11, 22
 	p := &plan.Plan{Services: map[string]*plan.Service{"svc1": {
-		Name:        "svc1",
-		Environment: map[string]string{"x": "y"},
-		UserID:      &userID,
-		User:        "svcuser",
-		GroupID:     &groupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Name:         "svc1",
+		Environment:  map[string]string{"x": "y"},
+		UserID:       &userID,
+		User:         "svcuser",
+		GroupID:      &groupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	}}}
 	merged, err := plan.MergeServiceContext(p, "svc1", plan.ContextOptions{})
 	c.Assert(err, IsNil)
 	c.Check(merged, DeepEquals, plan.ContextOptions{
-		Environment: map[string]string{"x": "y"},
-		UserID:      &userID,
-		User:        "svcuser",
-		GroupID:     &groupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Environment:  map[string]string{"x": "y"},
+		UserID:       &userID,
+		User:         "svcuser",
+		GroupID:      &groupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	})
 }
 
 func (s *S) TestMergeServiceContextOverrides(c *C) {
 	svcUserID, svcGroupID := 10, 20
 	p := &plan.Plan{Services: map[string]*plan.Service{"svc1": {
-		Name:        "svc1",
-		Environment: map[string]string{"x": "y", "w": "z"},
-		UserID:      &svcUserID,
-		User:        "svcuser",
-		GroupID:     &svcGroupID,
-		Group:       "svcgroup",
-		WorkingDir:  "/working/svc",
+		Name:         "svc1",
+		Environment:  map[string]string{"x": "y", "w": "z"},
+		UserID:       &svcUserID,
+		User:         "svcuser",
+		GroupID:      &svcGroupID,
+		Group:        "svcgroup",
+		WorkingDir:   "/working/svc",
+		TrustContext: "svctrust",
 	}}}
 	userID, groupID := 11, 22
 	overrides := plan.ContextOptions{
-		Environment: map[string]string{"x": "a"},
-		UserID:      &userID,
-		User:        "usr",
-		GroupID:     &groupID,
-		Group:       "grp",
-		WorkingDir:  "/working/dir",
+		Environment:  map[string]string{"x": "a"},
+		UserID:       &userID,
+		User:         "usr",
+		GroupID:      &groupID,
+		Group:        "grp",
+		WorkingDir:   "/working/dir",
+		TrustContext: "othertrust",
 	}
 	merged, err := plan.MergeServiceContext(p, "svc1", overrides)
 	c.Assert(err, IsNil)
 	c.Check(merged, DeepEquals, plan.ContextOptions{
-		Environment: map[string]string{"x": "a", "w": "z"},
-		UserID:      &userID,
-		User:        "usr",
-		GroupID:     &groupID,
-		Group:       "grp",
-		WorkingDir:  "/working/dir",
+		Environment:  map[string]string{"x": "a", "w": "z"},
+		UserID:       &userID,
+		User:         "usr",
+		GroupID:      &groupID,
+		Group:        "grp",
+		WorkingDir:   "/working/dir",
+		TrustContext: "othertrust",
 	})
 }
 
@@ -2119,8 +2145,9 @@ func (s *S) TestStartStopOrderSingleLane(c *C) {
 				Startup:  plan.StartupEnabled,
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
 	}
 
 	p := plan.Plan{Services: layer.Services}
@@ -2160,8 +2187,9 @@ func (s *S) TestStartStopOrderMultipleLanes(c *C) {
 				Startup:  plan.StartupEnabled,
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
 	}
 
 	p := plan.Plan{Services: layer.Services}
@@ -2213,8 +2241,9 @@ func (s *S) TestStartStopOrderMultipleLanesRandomOrder(c *C) {
 				After:    []string{"srv1"},
 			},
 		},
-		Checks:     map[string]*plan.Check{},
-		LogTargets: map[string]*plan.LogTarget{},
+		Checks:        map[string]*plan.Check{},
+		LogTargets:    map[string]*plan.LogTarget{},
+		TrustContexts: map[string]*plan.TrustContext{},
 	}
 
 	p := plan.Plan{Services: layer.Services}
@@ -2240,9 +2269,9 @@ func (s *S) TestStartStopOrderMultipleLanesRandomOrder(c *C) {
 // the plan library where required.
 func (s *S) TestSectionFieldStability(c *C) {
 	layerFields := structYamlFields(plan.Layer{})
-	c.Assert(layerFields, testutil.DeepUnsortedMatches, []string{"summary", "description", "services", "checks", "log-targets", "sections"})
+	c.Assert(layerFields, testutil.DeepUnsortedMatches, []string{"summary", "description", "services", "checks", "log-targets", "trust-contexts", "sections"})
 	planFields := structYamlFields(*plan.NewPlan())
-	c.Assert(planFields, testutil.DeepUnsortedMatches, []string{"services", "checks", "log-targets", "sections"})
+	c.Assert(planFields, testutil.DeepUnsortedMatches, []string{"services", "checks", "log-targets", "trust-contexts", "sections"})
 }
 
 // structYamlFields extracts the YAML fields from a struct. If the YAML tag
@@ -2294,9 +2323,10 @@ func (s *S) TestSectionOrder(c *C) {
 	combined, err := plan.CombineLayers(layer)
 	c.Assert(err, IsNil)
 	plan := plan.Plan{
-		Services:   combined.Services,
-		Checks:     combined.Checks,
-		LogTargets: combined.LogTargets,
+		Services:      combined.Services,
+		Checks:        combined.Checks,
+		LogTargets:    combined.LogTargets,
+		TrustContexts: combined.TrustContexts,
 	}
 	data, err := yaml.Marshal(plan)
 	c.Assert(err, IsNil)
