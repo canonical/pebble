@@ -1,6 +1,6 @@
 module github.com/canonical/pebble
 
-go 1.27.4
+go 1.27.5
 
 godebug multipathtcp=0
 
