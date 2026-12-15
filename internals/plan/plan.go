@@ -976,6 +976,11 @@ func (layer *Layer) Validate() error {
 				Message: fmt.Sprintf("plan check %q timeout must not be negative", name),
 			}
 		}
+		if check.Threshold < 0 {
+			return &FormatError{
+				Message: fmt.Sprintf("plan check %q threshold must not be negative", name),
+			}
+		}
 
 		if check.Exec != nil {
 			args, err := shlex.Split(check.Exec.Command)
@@ -1077,6 +1082,11 @@ func (p *Plan) Validate() error {
 			if check.TCP.Port == 0 {
 				return &FormatError{
 					Message: fmt.Sprintf(`plan must set "port" for tcp check %q`, name),
+				}
+			}
+			if check.TCP.Port < 0 || check.TCP.Port > 65535 {
+				return &FormatError{
+					Message: fmt.Sprintf(`plan tcp check %q port must be between 1 and 65535, not %d`, name, check.TCP.Port),
 				}
 			}
 			numTypes++

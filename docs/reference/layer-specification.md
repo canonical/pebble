@@ -26,9 +26,9 @@ services:
 
         # (Required in combined layer) The command to run the service. It is executed
         # directly, not interpreted by a shell, and may be optionally suffixed by default
-        # arguments within "[" and "]" which may be overriden via --args.
+        # arguments within "[" and "]" which may be overridden via --args.
         # Example: /usr/bin/somedaemon --db=/db/path [ --port 8080 ]
-        command: <commmand>
+        command: <command>
 
         # (Optional) A short summary of the service.
         summary: <summary>
@@ -199,7 +199,7 @@ checks:
         exec:
             # (Required) Command line to execute. The command is executed
             # directly, not interpreted by a shell.
-            command: <commmand>
+            command: <command>
 
             # (Optional) Run the command in the context of this service.
             # Specifically, inherit its environment variables, user/group
