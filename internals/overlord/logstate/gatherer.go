@@ -117,8 +117,13 @@ func newLogGathererInternal(target *plan.LogTarget, options *logGathererOptions)
 		pullers:    newPullerGroup(target.Name),
 	}
 	g.clientCtx, g.clientCancel = context.WithCancel(context.Background())
-	g.tomb.Go(g.loop)
-	g.tomb.Go(g.pullers.tomb.Wait)
+	// Subsequent calls to g.tomb.Go must happen from within a goroutine already
+	// tracked by the tomb, otherwise they may race with the tomb dying (which
+	// causes a panic).
+	g.tomb.Go(func() error {
+		g.tomb.Go(g.pullers.tomb.Wait)
+		return g.loop()
+	})
 
 	return g, nil
 }

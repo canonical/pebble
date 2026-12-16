@@ -53,6 +53,13 @@ func (*managerSuite) TestPlanChange(c *C) {
 	svc1 := newTestService("svc1")
 	svc2 := newTestService("svc2")
 	svc3 := newTestService("svc3")
+	svc4 := newTestService("svc4")
+	defer func() {
+		for _, svc := range []*testService{svc1, svc2, svc3, svc4} {
+			_ = svc.stop()
+		}
+		m.Stop()
+	}()
 
 	m.PlanChanged(&plan.Plan{
 		Services: map[string]*plan.Service{
@@ -76,8 +83,6 @@ func (*managerSuite) TestPlanChange(c *C) {
 		"tgt3": {"svc1", "svc2", "svc3"},
 	})
 	checkBuffers(c, m.buffers, []string{"svc1", "svc2", "svc3"})
-
-	svc4 := newTestService("svc4")
 
 	m.PlanChanged(&plan.Plan{
 		Services: map[string]*plan.Service{
@@ -259,6 +264,12 @@ func (s *managerSuite) TestLabels(c *C) {
 			},
 		},
 	}
+
+	defer func() {
+		_ = svc1.stop()
+		_ = svc2.stop()
+		m.Stop()
+	}()
 
 	m.PlanChanged(pl)
 	checkGatherers(c, m.gatherers, map[string][]string{
