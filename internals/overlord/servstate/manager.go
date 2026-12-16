@@ -51,11 +51,9 @@ type ServiceManager struct {
 }
 
 // CheckWaiter blocks until a run of the named latch check succeeds
-// (returning nil) or its ctx is canceled (returning `ctx.Err()`). If
-// the check is missing from the plan (e.g. if it was removed after
-// the service was started), the function returns early with a
-// ChecksNotFound error. It should not be called while the services
-// lock is held.
+// (returning nil) or its ctx is canceled (returning `ctx.Err()`). A
+// check missing from the plan counts as succeeded. It should not be
+// called while the services lock is held.
 type CheckWaiter func(ctx context.Context, name string) error
 
 // SetCheckWaiter sets the function used to wait for latch checks to

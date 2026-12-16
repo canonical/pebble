@@ -626,14 +626,14 @@ func (s *serviceData) latchChecks() []string {
 	return checks
 }
 
-// startLatch starts this bring-up's latch run: one goroutine per latch
-// check waits for the check to succeed, and a final goroutine
-// transitions the service to stateRunning once all of them have. The
-// goroutines are tracked by the service's latch tomb, so that
+// startLatch starts this bring-up's latch run: a coordinator goroutine
+// starts one goroutine per latch check to wait for the check to
+// succeed, and transitions the service to stateRunning once all of them
+// have. The goroutines are tracked by the service's latch tomb, so that
 // ServiceManager.Stop can kill the run and wait for goroutines to exit.
 // It must be called with the services lock held and the service in
-// stateLatching; all of the goroutines are registered before it
-// returns, so they cannot die before they are tracked.
+// stateLatching. The waiters are started from the coordinator, so the
+// latch tomb is always alive when they are added.
 func (s *serviceData) startLatch(checks []string) {
 	latchTomb, ctx := tomb.WithContext(s.tomb.Context(context.Background()))
 	s.tomb.Go(latchTomb.Wait)
@@ -647,6 +647,13 @@ func (s *serviceData) startLatch(checks []string) {
 	results := make(chan bool, len(checks))
 
 	latchTomb.Go(func() error {
+		for _, check := range checks {
+			latchTomb.Go(func() error {
+				results <- waitLatchCheck(ctx, waiter, serviceName, check)
+				return nil
+			})
+		}
+
 		passed := true
 		for range checks {
 			if !<-results {
@@ -658,13 +665,6 @@ func (s *serviceData) startLatch(checks []string) {
 		}
 		return nil
 	})
-
-	for _, check := range checks {
-		latchTomb.Go(func() error {
-			results <- waitLatchCheck(ctx, waiter, serviceName, check)
-			return nil
-		})
-	}
 }
 
 // latchSucceeded transitions the service to stateRunning after all of
