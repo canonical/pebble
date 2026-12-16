@@ -454,11 +454,11 @@ func (m *ServiceManager) WriteMetrics(writer metrics.Writer) error {
 }
 
 // Prune cleans up the in-memory serviceData:
-//   - It removes the serviceData if a service is inactive and its
+//   - It removes the serviceData if a service is stopped and its
 //     currentSince is older than pruneWait.
-//   - If the number of inactive serviceData entries is still more than
-//     maxServiceData, remove inactive services' serviceData even if they
-//     are not older than pruneWait. Inactive services are sorted by
+//   - If the number of stopped serviceData entries is still more than
+//     maxServiceData, remove stopped services' serviceData even if they
+//     are not older than pruneWait. Stopped services are sorted by
 //     currentSince, and remove the older ones first.
 func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	m.servicesLock.Lock()
@@ -467,24 +467,24 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	now := timeNow()
 	pruneLimit := now.Add(-pruneWait)
 	for name, s := range m.services {
-		if stateToStatus(s.state) == StatusInactive && s.currentSince.Before(pruneLimit) {
+		if s.state == stateStopped && s.currentSince.Before(pruneLimit) {
 			m.removeService(name)
 		}
 	}
 
 	if len(m.services) > maxServiceData {
-		var inactive []*serviceData
+		var stopped []*serviceData
 		for _, s := range m.services {
-			if stateToStatus(s.state) == StatusInactive {
-				inactive = append(inactive, s)
+			if s.state == stateStopped {
+				stopped = append(stopped, s)
 			}
 		}
-		slices.SortFunc(inactive, func(a *serviceData, b *serviceData) int {
+		slices.SortFunc(stopped, func(a *serviceData, b *serviceData) int {
 			return a.currentSince.Compare(b.currentSince)
 		})
-		excess := max(len(inactive)-maxServiceData, 0)
+		excess := max(len(stopped)-maxServiceData, 0)
 		for i := range excess {
-			m.removeService(inactive[i].config.Name)
+			m.removeService(stopped[i].config.Name)
 		}
 	}
 }

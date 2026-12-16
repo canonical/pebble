@@ -2606,6 +2606,104 @@ func (s *S) TestPruneClosesLogBuffers(c *C) {
 	c.Check(buf1.Closed(), Equals, false)
 }
 
+func (s *S) TestPruneKillsServiceTomb(c *C) {
+	s.newServiceManager(c)
+	s.planAddLayer(c, pruneTestingLayer)
+	s.planChanged(c)
+
+	chg := s.startServices(c, [][]string{{"test1", "test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	chg = s.stopServices(c, [][]string{{"test2"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+
+	tomb1 := s.manager.ServiceTomb("test1")
+	c.Assert(tomb1, NotNil)
+	tomb2 := s.manager.ServiceTomb("test2")
+	c.Assert(tomb2, NotNil)
+
+	// maxServiceData of 0 prunes every stopped service, and kills the
+	// pruned service's tomb so that its goroutines exit.
+	s.manager.Prune(7*24*time.Hour, 0)
+	c.Assert(s.manager.ServiceTomb("test2"), IsNil)
+	select {
+	case <-tomb2.Dead():
+	case <-time.After(10 * time.Second):
+		c.Fatalf("timed out waiting for pruned service's tomb to die")
+	}
+
+	// The active service's tomb is unaffected.
+	c.Check(tomb1.Alive(), Equals, true)
+}
+
+// pruneRestartLayer has a latch service that is restarted on check
+// failure. Its command ignores SIGTERM, and kill-delay is long enough
+// for the service to stay in the terminating state while the test
+// prunes, after which it is sent SIGKILL and restarted.
+const pruneRestartLayer = `
+services:
+    latch1:
+        override: replace
+        command: /bin/sh -c "trap '' TERM; sleep 100"
+        kill-delay: 1s
+        on-failure: ignore
+        on-check-success:
+            chk1: latch
+        on-check-failure:
+            chk1: restart
+checks:
+    chk1:
+        override: replace
+        exec:
+            command: "true"
+`
+
+// TestPruneSkipsTerminatingService checks that a service that is
+// terminating before an on-check-failure restart is not pruned. The
+// terminating state is inactive, but the service is not done: it is
+// restarted through backoff, and the restart latches again on the
+// same serviceData. If Prune removed it (killing its tomb), the
+// restart's startLatch would call Go on a dead tomb.
+func (s *S) TestPruneSkipsTerminatingService(c *C) {
+	s.newServiceManager(c)
+	w := s.newFakeCheckWaiters()
+	s.planAddLayer(c, pruneRestartLayer)
+	s.planChanged(c)
+
+	chg := s.startServicesNoWait(c, [][]string{{"latch1"}})
+	w.next(c, 1)[0].result <- nil
+	waitChangeReady(c, s.runner, chg, "Start test")
+
+	// The check failure sends SIGTERM, which the service ignores, so
+	// it stays terminating until kill-delay elapses.
+	s.manager.CheckFailed("chk1")
+	c.Assert(s.serviceByName(c, "latch1").Current, Equals, servstate.StatusInactive)
+	serviceTomb := s.manager.ServiceTomb("latch1")
+	c.Assert(serviceTomb, NotNil)
+
+	// Prune with both passes able to remove inactive services: fake
+	// the time so that the service's currentSince is older than
+	// pruneWait, and set maxServiceData to 0.
+	restoreTime := servstate.FakeTimeNow(getTestTime(9999, 1, 1))
+	s.manager.Prune(7*24*time.Hour, 0)
+	restoreTime()
+
+	c.Assert(s.manager.ServiceTomb("latch1"), Equals, serviceTomb)
+	c.Check(serviceTomb.Alive(), Equals, true)
+
+	// After SIGKILL, the service restarts through backoff and latches
+	// again, starting a latch run on the same service tomb.
+	w.next(c, 1)[0].result <- nil
+	s.waitUntilService(c, "latch1", func(svc *servstate.ServiceInfo) bool {
+		return svc.Current == servstate.StatusActive && !svc.Latching
+	})
+	c.Check(s.manager.BackoffNum("latch1"), Equals, 1)
+}
+
 func (s *S) TestStopClosesLogBuffers(c *C) {
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)

@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"gopkg.in/tomb.v2"
+
 	"github.com/canonical/pebble/internals/plan"
 	"github.com/canonical/pebble/internals/servicelog"
 )
@@ -72,6 +74,19 @@ func (m *ServiceManager) ServiceLogBuffer(serviceName string) *servicelog.RingBu
 		return nil
 	}
 	return s.logs
+}
+
+// ServiceTomb returns the tomb for the named service, or nil if the
+// service does not exist.
+func (m *ServiceManager) ServiceTomb(serviceName string) *tomb.Tomb {
+	m.servicesLock.Lock()
+	defer m.servicesLock.Unlock()
+
+	s := m.services[serviceName]
+	if s == nil {
+		return nil
+	}
+	return s.tomb
 }
 
 func (m *ServiceManager) GetJitter(duration time.Duration) time.Duration {
