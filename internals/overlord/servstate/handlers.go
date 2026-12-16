@@ -120,6 +120,7 @@ type serviceData struct {
 	restarting   bool
 	currentSince time.Time
 	startCount   atomic.Int64
+	tomb         *tomb.Tomb
 
 	// latch is the tomb that tracks the current bring-up's latch run,
 	// if any: one goroutine per latch check waits for the check to
@@ -234,6 +235,14 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 		if workload != nil {
 			service.workload = workload
 		}
+
+		serviceTomb, _ := tomb.WithContext(m.tomb.Context(context.Background()))
+		m.tomb.Go(serviceTomb.Wait)
+		serviceTomb.Go(func() error {
+			<-serviceTomb.Dying()
+			return nil
+		})
+		service.tomb = serviceTomb
 
 		m.services[config.Name] = service
 		return service, ""
@@ -626,18 +635,9 @@ func (s *serviceData) latchChecks() []string {
 // stateLatching; all of the goroutines are registered before it
 // returns, so they cannot die before they are tracked.
 func (s *serviceData) startLatch(checks []string) {
-	s.manager.latchTombs = slices.DeleteFunc(s.manager.latchTombs, func(t *tomb.Tomb) bool {
-		select {
-		case <-t.Dead():
-			return true
-		default:
-			return false
-		}
-	})
-
-	latchTomb, ctx := tomb.WithContext(context.Background())
+	latchTomb, ctx := tomb.WithContext(s.tomb.Context(context.Background()))
+	s.tomb.Go(latchTomb.Wait)
 	s.latch = latchTomb
-	s.manager.latchTombs = append(s.manager.latchTombs, latchTomb)
 
 	// Copy the service name and waiter so the goroutines don't read
 	// serviceData fields (which Replan and serviceForStart can replace
@@ -672,6 +672,10 @@ func (s *serviceData) startLatch(checks []string) {
 func (s *serviceData) latchSucceeded(latchTomb *tomb.Tomb) {
 	s.manager.servicesLock.Lock()
 	defer s.manager.servicesLock.Unlock()
+
+	if s.manager.stopped {
+		return
+	}
 
 	// Another path (exit, stop, abort) may have taken the service out
 	// of latching after the last result arrived, or a newer bring-up

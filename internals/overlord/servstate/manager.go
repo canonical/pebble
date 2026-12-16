@@ -47,7 +47,7 @@ type ServiceManager struct {
 	// and no new latch waits may be started.
 	stopped bool
 
-	latchTombs []*tomb.Tomb
+	tomb *tomb.Tomb
 }
 
 // CheckWaiter blocks until a run of the named latch check succeeds
@@ -80,10 +80,16 @@ func NewManager(s *state.State, runner *state.TaskRunner, serviceOutput io.Write
 		restarter:     restarter,
 		rand:          rand.New(rand.NewSource(time.Now().UnixNano())),
 		logMgr:        logMgr,
+		tomb:          &tomb.Tomb{},
 	}
 
 	runner.AddHandler("start", manager.doStart, nil)
 	runner.AddHandler("stop", manager.doStop, nil)
+
+	manager.tomb.Go(func() error {
+		<-manager.tomb.Dying()
+		return nil
+	})
 
 	return manager, nil
 }
@@ -126,6 +132,7 @@ func (m *ServiceManager) removeService(name string) {
 	if s.logs != nil {
 		_ = s.logs.Close()
 	}
+	s.tomb.Kill(nil)
 	delete(m.services, name)
 }
 
@@ -134,24 +141,17 @@ func (m *ServiceManager) removeService(name string) {
 // daemon shutdown.
 func (m *ServiceManager) Stop() {
 	m.servicesLock.Lock()
-	m.stopped = true
 
+	m.stopped = true
+	m.tomb.Kill(nil)
 	for _, s := range m.services {
-		if s.latch != nil {
-			s.stopLatch()
-		}
 		if s.logs != nil {
 			_ = s.logs.Close()
 		}
 	}
-	m.servicesLock.Unlock()
 
-	// Wait, without holding the services lock, all latch runs'
-	// goroutines to exit, so that they cannot outlive the manager.
-	for _, tomb := range m.latchTombs {
-		tomb.Kill(nil)
-		_ = tomb.Wait()
-	}
+	m.servicesLock.Unlock()
+	_ = m.tomb.Wait()
 }
 
 type ServiceInfo struct {
