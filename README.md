@@ -5,6 +5,8 @@
 [![binaries](https://github.com/canonical/pebble/actions/workflows/binaries.yml/badge.svg)](https://github.com/canonical/pebble/actions/workflows/binaries.yml)
 [![tests](https://github.com/canonical/pebble/actions/workflows/tests.yml/badge.svg)](https://github.com/canonical/pebble/actions/workflows/tests.yml)
 
+**NOTE: We've restricted opening PRs to collaborators during Canonical's end-of-year break. We'll be resting and spending time with family, and back open for business early to mid January.**
+
 _Take control of your internal daemons!_
 
 **Pebble** is a lightweight Linux service manager that helps you orchestrate a set of local processes as an organized set. It resembles well-known tools such as _supervisord_, _runit_, or _s6_, in that it can easily manage non-system processes independently from the system services. However, it was designed with unique features such as layered configuration and an HTTP API that help with more specific use cases.
