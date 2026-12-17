@@ -43,3 +43,17 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # zizmor, which the zizmor workflow runs with uvx: routine lane (monthly).
+  # .github/requirements.txt only pins zizmor; nothing else installs from it.
+  - package-ecosystem: "pip"
+    directory: "/.github"
+    schedule:
+      interval: "monthly"
+    labels:
+      - "dependencies"
+    open-pull-requests-limit: 100
+    commit-message:
+      prefix: "chore"
+    cooldown:
+      default-days: 7

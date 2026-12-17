@@ -557,7 +557,7 @@ jobs:
     if: needs.prepare.outputs.conflicts == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/release-merge-fips.yaml
+    uses: $/.github/workflows/release-merge-fips.yaml
     with:
       version: ${{ inputs.version }}
     secrets:
@@ -872,7 +872,7 @@ jobs:
       needs.draft-release.outputs.exists != 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/release-generate-notes.yaml
+    uses: $/.github/workflows/release-generate-notes.yaml
     with:
       version: ${{ needs.draft-release.outputs.version }}
       fips: ${{ inputs.fips }}
@@ -930,7 +930,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: ./.github/workflows/binaries.yml
+    uses: $/.github/workflows/binaries.yml
     with:
       release-tag: ${{ needs.draft-release.outputs.version }}
       skip-amd64: ${{ inputs.skip-arch-amd64 }}
@@ -951,7 +951,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: ./.github/workflows/snap.yml
+    uses: $/.github/workflows/snap.yml
     secrets:
       LP_CREDENTIALS: ${{ secrets.LP_CREDENTIALS }}
       PEBBLE_DEV_MAILING_LIST: ${{ secrets.PEBBLE_DEV_MAILING_LIST }}
@@ -982,6 +982,6 @@ jobs:
       (needs.snap.result == 'success' || needs.snap.result == 'skipped')
     permissions:
       contents: write
-    uses: ./.github/workflows/sbom-secscan.yaml
+    uses: $/.github/workflows/sbom-secscan.yaml
     with:
       release-tag: ${{ needs.draft-release.outputs.version }}
