@@ -2234,6 +2234,33 @@ func (s *S) TestStartStopOrderMultipleLanesRandomOrder(c *C) {
 	c.Assert(lanes[2], DeepEquals, []string{"srv3"})
 }
 
+func (s *S) TestStartOrderTransitiveRequiresSameLane(c *C) {
+	p := &plan.Plan{
+		Services: map[string]*plan.Service{
+			"a": {
+				Name:     "a",
+				Requires: []string{"b", "c"},
+				After:    []string{"b", "c"},
+			},
+			"b": {
+				Name: "b",
+			},
+			"c": {
+				Name:     "c",
+				Requires: []string{"d"},
+				After:    []string{"d"},
+			},
+			"d": {
+				Name: "d",
+			},
+		},
+	}
+
+	lanes, err := p.StartOrder([]string{"a"})
+	c.Assert(err, IsNil)
+	c.Check(lanes, DeepEquals, [][]string{{"b", "d", "c", "a"}})
+}
+
 // TestSectionFieldStability detects changes in plan.Layer and plan.Plan
 // YAML fields, and fails on any change that could break hardcoded section
 // fields in the code. On failure, please carefully inspect and update
@@ -2535,7 +2562,7 @@ func (s *S) TestReadDirWithBasePlan(c *C) {
 	c.Assert(webSvc, NotNil)
 	lanes, err := finalPlan.StartOrder([]string{"web-app"})
 	c.Assert(err, IsNil)
-	c.Assert(lanes[0], DeepEquals, []string{"database", "web-app"})
+	c.Assert(lanes, DeepEquals, [][]string{{"database"}, {"web-app"}})
 }
 
 func (s *S) TestReadDirWithBasePlanOnly(c *C) {

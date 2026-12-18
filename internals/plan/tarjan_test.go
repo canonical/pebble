@@ -47,11 +47,177 @@ func (TarjanSuite) TestExample(c *C) {
 		"9": {},
 	}
 
-	c.Assert(tarjanSort(successors), DeepEquals, [][]string{
-		{"9"},
-		{"6", "7", "8"},
-		{"5"},
-		{"3", "4"},
-		{"1", "2"},
+	c.Assert(tarjanSort(successors), DeepEquals, [][][]string{
+		{
+			{"9"},
+			{"6", "7", "8"},
+			{"5"},
+			{"3", "4"},
+			{"1", "2"},
+		},
 	})
+}
+
+func (TarjanSuite) TestGraphShapes(c *C) {
+	tests := []struct {
+		name       string
+		successors map[string][]string
+		expected   [][][]string
+	}{
+		{
+			name: "empty graph",
+		},
+		{
+			name: "single node",
+			successors: map[string][]string{
+				"a": {},
+			},
+			expected: [][][]string{
+				{{"a"}},
+			},
+		},
+		{
+			name: "chain",
+			successors: map[string][]string{
+				"a": {"b"},
+				"b": {"c"},
+				"c": {},
+			},
+			expected: [][][]string{
+				{
+					{"c"},
+					{"b"},
+					{"a"},
+				},
+			},
+		},
+		{
+			name: "cycle",
+			successors: map[string][]string{
+				"a": {"b"},
+				"b": {"c"},
+				"c": {"a"},
+			},
+			expected: [][][]string{
+				{
+					{"a", "b", "c"},
+				},
+			},
+		},
+		{
+			name: "cycle with dependencies",
+			successors: map[string][]string{
+				"a": {"b"},
+				"b": {"a", "c"},
+				"c": {"d"},
+				"d": {},
+			},
+			expected: [][][]string{
+				{
+					{"d"},
+					{"c"},
+					{"a", "b"},
+				},
+			},
+		},
+		{
+			name: "converging branches are one graph",
+			successors: map[string][]string{
+				"a": {"c"},
+				"b": {"c"},
+				"c": {},
+			},
+			expected: [][][]string{
+				{
+					{"c"},
+					{"a"},
+					{"b"},
+				},
+			},
+		},
+		{
+			name: "successor-only nodes are included",
+			successors: map[string][]string{
+				"a": {"b"},
+			},
+			expected: [][][]string{
+				{
+					{"b"},
+					{"a"},
+				},
+			},
+		},
+		{
+			name: "self and duplicate edges",
+			successors: map[string][]string{
+				"a": {"a", "b", "b"},
+				"b": {},
+			},
+			expected: [][][]string{
+				{
+					{"b"},
+					{"a"},
+				},
+			},
+		},
+		{
+			name: "disconnected graphs and isolated nodes",
+			successors: map[string][]string{
+				"a": {},
+				"b": {"c"},
+				"d": {"e"},
+				"e": {"d"},
+			},
+			expected: [][][]string{
+				{
+					{"a"},
+				},
+				{
+					{"c"},
+					{"b"},
+				},
+				{
+					{"d", "e"},
+				},
+			},
+		},
+		{
+			name: "graphs ordered by smallest node",
+			successors: map[string][]string{
+				"z": {"a"},
+				"b": {"c"},
+			},
+			expected: [][][]string{
+				{
+					{"a"},
+					{"z"},
+				},
+				{
+					{"c"},
+					{"b"},
+				},
+			},
+		},
+	}
+
+	for _, test := range tests {
+		c.Check(tarjanSort(test.successors), DeepEquals, test.expected,
+			Commentf("test case %q", test.name))
+	}
+}
+
+func (TarjanSuite) TestDeterministic(c *C) {
+	successors := map[string][]string{
+		"a": {"b", "c"},
+		"b": {"a"},
+		"c": {"d"},
+		"d": {"c"},
+		"e": {},
+		"f": {"g"},
+	}
+
+	expected := tarjanSort(successors)
+	for range 100 {
+		c.Assert(tarjanSort(successors), DeepEquals, expected)
+	}
 }
