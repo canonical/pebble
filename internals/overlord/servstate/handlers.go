@@ -202,11 +202,12 @@ func (m *ServiceManager) serviceForStart(config *plan.Service, workload *workloa
 	if service == nil {
 		// Not already started, create a new service object.
 		service = &serviceData{
-			manager: m,
-			state:   stateInitial,
-			logs:    servicelog.NewRingBuffer(maxLogBytes),
-			started: make(chan error, 1),
-			stopped: make(chan error, 2), // enough for killTimeElapsed to send, and exit if it happens after
+			manager:      m,
+			state:        stateInitial,
+			currentSince: timeNow(),
+			logs:         servicelog.NewRingBuffer(maxLogBytes),
+			started:      make(chan error, 1),
+			stopped:      make(chan error, 2), // enough for killTimeElapsed to send, and exit if it happens after
 		}
 		service.config = config.Copy()
 		if workload != nil {

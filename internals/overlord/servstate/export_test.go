@@ -61,6 +61,13 @@ func (m *ServiceManager) Config(serviceName string) *plan.Service {
 	return s.config
 }
 
+// ServiceForStart creates or claims the internal service object for
+// starting the given service, leaving it in the transient stateInitial
+// (start requested, but service.start() not yet called).
+func (m *ServiceManager) ServiceForStart(config *plan.Service) (service *serviceData, taskLog string) {
+	return m.serviceForStart(config, nil)
+}
+
 // ServiceLogBuffer returns the ring buffer for the named service, or nil if
 // the service or its log buffer does not exist.
 func (m *ServiceManager) ServiceLogBuffer(serviceName string) *servicelog.RingBuffer {

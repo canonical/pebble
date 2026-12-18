@@ -207,13 +207,13 @@ func (m *ServiceManager) StopTimeout() time.Duration {
 
 func stateToStatus(state serviceState) ServiceStatus {
 	switch state {
-	case stateStarting, stateRunning:
+	case stateInitial, stateStarting, stateRunning:
 		return StatusActive
 	case stateTerminating, stateKilling, stateStopped:
 		return StatusInactive
 	case stateBackoff:
 		return StatusBackoff
-	default: // stateInitial (should never happen) and stateExited
+	default: // stateExited
 		return StatusError
 	}
 }
