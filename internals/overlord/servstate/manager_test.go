@@ -240,6 +240,51 @@ func (s *S) TestDefaultServiceNames(c *C) {
 	c.Assert(services, DeepEquals, []string{"test1", "test2"})
 }
 
+func (s *S) TestServicesStatusInitial(c *C) {
+	// A service in the transient stateInitial (start requested, but
+	// service.start() not yet called) must be reported as active, with
+	// current-since stamped when the service object is created, and must
+	// not be reported as an error (see issue #1207).
+	s.newServiceManager(c)
+	s.planAddLayer(c, testPlanLayer)
+	s.planChanged(c)
+
+	// Fake the time so the current-since stamp from service creation can
+	// be checked deterministically.
+	fakeNow := time.Now().Add(-time.Minute)
+	restore := servstate.FakeTimeNow(fakeNow)
+
+	svc, taskLog := s.manager.ServiceForStart(s.plan.Services["test2"])
+	c.Assert(svc, NotNil)
+	c.Assert(taskLog, Equals, "")
+
+	var info *servstate.ServiceInfo
+	findInfo := func() *servstate.ServiceInfo {
+		services, err := s.manager.Services(nil)
+		c.Assert(err, IsNil)
+		for _, svcInfo := range services {
+			if svcInfo.Name == "test2" {
+				return svcInfo
+			}
+		}
+		return nil
+	}
+
+	info = findInfo()
+	c.Assert(info, NotNil)
+	c.Check(info.Current, Equals, servstate.StatusActive)
+	c.Check(info.CurrentSince.Equal(fakeNow), Equals, true)
+
+	// Restore the real time, then prune: the service's start is in flight,
+	// so it must not be pruned even though its current-since is in the past.
+	restore()
+	s.manager.Prune(0, 0)
+
+	info = findInfo()
+	c.Assert(info, NotNil)
+	c.Check(info.Current, Equals, servstate.StatusActive)
+}
+
 func (s *S) TestStartStopServices(c *C) {
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
