@@ -83,11 +83,11 @@ Pebble is useful for developers who are building {external+operator:ref}`Juju ch
 ```
 ````
 
-## How this documentation is organised
+## How this documentation is organized
 
 This documentation uses the [Diátaxis documentation structure](https://diataxis.fr/).
 
-- {doc}`Tutorials <tutorial/getting-started>`
+- {doc}`Tutorial <tutorial/getting-started>`
 - {doc}`How-to guides <how-to/index>`
 - {doc}`Reference <reference/index>`
 - {doc}`Explanation <explanation/index>`
