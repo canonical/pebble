@@ -1613,6 +1613,10 @@ func (s *S) TestCalculateNextBackoff(c *C) {
 		{delay: time.Second, factor: 1.5, limit: 60 * time.Second, current: 50 * time.Second, next: 60 * time.Second},
 		{delay: time.Second, factor: 1.5, limit: 60 * time.Second, current: 60 * time.Second, next: 60 * time.Second},
 		{delay: time.Second, factor: 1.5, limit: 60 * time.Second, current: 70 * time.Second, next: 60 * time.Second},
+
+		// A large factor must not overflow time.Duration and give a negative backoff.
+		{delay: time.Second, factor: 1e10, limit: 30 * time.Second, current: time.Second, next: 30 * time.Second},
+		{delay: time.Second, factor: 1e300, limit: 30 * time.Second, current: time.Second, next: 30 * time.Second},
 	}
 	for _, test := range tests {
 		config := &plan.Service{
