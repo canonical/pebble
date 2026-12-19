@@ -1124,6 +1124,14 @@ func (p *Plan) Validate() error {
 			}
 		}
 
+		// Layer validation only sees one layer, so check this again for the
+		// combined plan, where the label or the type may come from another layer.
+		if _, ok := target.Labels["service.name"]; ok && target.Type == OpenTelemetryTarget {
+			return &FormatError{
+				Message: fmt.Sprintf(`cannot specify "service.name" label for opentelemetry log target %q`, name),
+			}
+		}
+
 		// Validate service names specified in log target.
 		for _, serviceName := range target.Services {
 			serviceName = strings.TrimPrefix(serviceName, "-")
