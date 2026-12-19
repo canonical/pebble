@@ -23,7 +23,7 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
       - name: Run zizmor
-        run: uvx zizmor@v1.23.1 --format=sarif . > results.sarif
+        run: uvx --with-requirements .github/requirements.txt zizmor --format=sarif . > results.sarif
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -32,3 +32,9 @@ jobs:
         with:
           sarif_file: results.sarif
           category: zizmor
+
+      # The SARIF run always exits 0, so run again to fail the job on findings.
+      - name: Fail on findings
+        run: uvx --with-requirements .github/requirements.txt zizmor .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
