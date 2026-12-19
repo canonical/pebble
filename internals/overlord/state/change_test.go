@@ -163,6 +163,88 @@ func (cs *changeSuite) TestAddAll(c *C) {
 	c.Check(t2.Change(), Equals, chg)
 }
 
+func (cs *changeSuite) TestRemoveReadyTask(c *C) {
+	st := state.New(nil)
+	st.Lock()
+	defer st.Unlock()
+
+	chg := st.NewChange("install", "...")
+
+	t1 := st.NewTask("download", "1...")
+	chg.AddTask(t1)
+	t2 := st.NewTask("verify", "2...")
+	chg.AddTask(t2)
+	t3 := st.NewTask("install", "3...")
+	chg.AddTask(t3)
+
+	t2.SetStatus(state.DoneStatus)
+	chg.RemoveReadyTask(t2)
+
+	// The task is unlinked from the change, preserving the order of the rest.
+	c.Check(chg.Tasks(), DeepEquals, []*state.Task{t1, t3})
+	c.Check(t2.Change(), IsNil)
+	c.Check(t1.Change(), Equals, chg)
+	c.Check(t3.Change(), Equals, chg)
+
+	// The task remains in the state, but is no longer visible as it's
+	// unlinked from any change.
+	c.Check(st.TaskCount(), Equals, 3)
+	c.Check(st.Task(t2.ID()), IsNil)
+
+	// Once unlinked, the task may be added to another change.
+	chg2 := st.NewChange("install", "...")
+	chg2.AddTask(t2)
+	c.Check(chg2.Tasks(), DeepEquals, []*state.Task{t2})
+	c.Check(t2.Change(), Equals, chg2)
+	c.Check(st.Task(t2.ID()), Equals, t2)
+}
+
+func (cs *changeSuite) TestRemoveReadyTaskNotReady(c *C) {
+	st := state.New(nil)
+	st.Lock()
+	defer st.Unlock()
+
+	chg := st.NewChange("install", "...")
+	t := st.NewTask("download", "...")
+	chg.AddTask(t)
+
+	for _, status := range []state.Status{state.DoStatus, state.DoingStatus, state.UndoStatus, state.UndoingStatus, state.WaitStatus} {
+		if status == state.WaitStatus {
+			t.SetToWait(state.DoneStatus)
+		} else {
+			t.SetStatus(status)
+		}
+		c.Check(func() { chg.RemoveReadyTask(t) }, PanicMatches,
+			`internal error: cannot remove task "[^"]+" from change "[^"]+": task is not ready`,
+			Commentf("status %s", status))
+	}
+	c.Check(chg.Tasks(), DeepEquals, []*state.Task{t})
+	c.Check(t.Change(), Equals, chg)
+}
+
+func (cs *changeSuite) TestRemoveReadyTaskWrongChange(c *C) {
+	st := state.New(nil)
+	st.Lock()
+	defer st.Unlock()
+
+	chg1 := st.NewChange("install", "...")
+	chg2 := st.NewChange("install", "...")
+	t := st.NewTask("download", "...")
+	chg1.AddTask(t)
+	t.SetStatus(state.DoneStatus)
+
+	c.Check(func() { chg2.RemoveReadyTask(t) }, PanicMatches,
+		`internal error: cannot remove task "[^"]+" from change "[^"]+": task does not belong to that change`)
+	c.Check(chg1.Tasks(), DeepEquals, []*state.Task{t})
+	c.Check(t.Change(), Equals, chg1)
+
+	// A task not in any change cannot be removed either.
+	orphan := st.NewTask("verify", "...")
+	orphan.SetStatus(state.DoneStatus)
+	c.Check(func() { chg1.RemoveReadyTask(orphan) }, PanicMatches,
+		`internal error: cannot remove task "[^"]+" from change "[^"]+": task does not belong to that change`)
+}
+
 func (cs *changeSuite) TestStatusExplicitlyDefined(c *C) {
 	st := state.New(nil)
 	st.Lock()
@@ -437,6 +519,7 @@ func (cs *changeSuite) TestMethodEntrance(c *C) {
 		func() { chg.SetStatus(state.DoStatus) },
 		func() { chg.AddTask(nil) },
 		func() { chg.AddAll(nil) },
+		func() { chg.RemoveReadyTask(nil) },
 		func() { chg.UnmarshalJSON(nil) },
 	}
 

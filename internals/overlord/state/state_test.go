@@ -972,6 +972,51 @@ func (ss *stateSuite) TestPruneEmptyChange(c *C) {
 	c.Assert(st.Change(chg.ID()), IsNil)
 }
 
+func (ss *stateSuite) TestPruneRemovedReadyTasks(c *C) {
+	st := state.New(&fakeStateBackend{})
+	st.Lock()
+	defer st.Unlock()
+
+	now := time.Now()
+	pruneWait := 1 * time.Hour
+	abortWait := 3 * time.Hour
+
+	// A long-lived change that retires its ready tasks with RemoveReadyTask
+	// while it still has a pending task, so the change itself never becomes
+	// ready and is never pruned.
+	chg := st.NewChange("long-lived", "...")
+	tOld := st.NewTask("foo", "old")
+	chg.AddTask(tOld)
+	tRecent := st.NewTask("foo", "recent")
+	chg.AddTask(tRecent)
+	tPending := st.NewTask("foo", "pending")
+	chg.AddTask(tPending)
+
+	tOld.SetStatus(state.DoneStatus)
+	tRecent.SetStatus(state.DoneStatus)
+	chg.RemoveReadyTask(tOld)
+	chg.RemoveReadyTask(tRecent)
+	state.FakeTaskTimes(tOld, now.Add(-pruneWait), now.Add(-pruneWait))
+	c.Check(st.TaskCount(), Equals, 3)
+
+	past := time.Now().AddDate(-1, 0, 0)
+	st.Prune(past, pruneWait, abortWait, 100, 100)
+
+	// Only the removed task older than pruneWait is pruned.
+	c.Check(st.TaskCount(), Equals, 2)
+	c.Assert(st.Change(chg.ID()), Equals, chg)
+	c.Check(chg.Tasks(), DeepEquals, []*state.Task{tPending})
+	c.Check(st.Task(tPending.ID()), Equals, tPending)
+	c.Check(tPending.Status(), Equals, state.DoStatus)
+
+	// The recently removed task is still in the state, so linking it to a
+	// change makes it visible again.
+	chg2 := st.NewChange("relink", "...")
+	chg2.AddTask(tRecent)
+	c.Check(st.Task(tRecent.ID()), Equals, tRecent)
+	c.Check(st.Task(tOld.ID()), IsNil)
+}
+
 func (ss *stateSuite) TestPruneMaxChangesHappy(c *C) {
 	st := state.New(&fakeStateBackend{})
 	st.Lock()

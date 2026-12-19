@@ -41,6 +41,21 @@ services:
         # Pebble starts or performs a 'replan' operation. Default is "disabled".
         startup: enabled | disabled
 
+        # (Optional) A schedule of when to start the service automatically.
+        # 
+        # By default, a service has no schedule by which it is started.
+        # 
+        # See https://ubuntu.com/docs/pebble/reference/timer-string-format/ for
+        # the syntax of the timer string format, including more examples of its
+        # use.
+        # 
+        # Examples:
+        # - "0:00-24:00/1h"        - Every hour on the hour
+        # - "mon,10:00,,fri,15:00" - Mondays at 10:00, Fridays at 15:00
+        # - "fri5,23:00"           - Last Friday of the month, at 23:00
+        # - `23:00`                - Every day at 23:00
+        schedule: <timer string>
+
         # (Optional) A list of other services in the plan that this service
         # should start after.
         after:

@@ -112,25 +112,65 @@ type serviceData struct {
 	startCount   atomic.Int64
 }
 
+// startedAttr is the durable marker recording that a start task has attempted
+// to launch the service's process. It's set only once the start has passed
+// every check and is about to spawn the process, so a task re-run after the
+// daemon terminated is only refused when a process may already have been
+// launched for it.
+const startedAttr = "started"
+
 func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
-	// Don't restart services that were left in DoingStatus when the daemon terminated.
+	// Don't restart services that may have been launched by a task left in
+	// DoingStatus when the daemon terminated. If the daemon terminated before
+	// the start attempt was recorded (see below), no process was launched, so
+	// the task is retried from the beginning. Once the task returns, error or
+	// not, it is assumed that a process may have been launched, but it is by
+	// design that this flag is never reset, since the task immediately leaves
+	// the DoingStatus. To re-use this task after leaving the DoingStatus is a
+	// programming error.
 	m.state.Lock()
 	var started bool
-	task.Get("started", &started)
-	m.state.Unlock()
+	task.Get(startedAttr, &started)
 	if started {
+		m.state.Unlock()
 		return fmt.Errorf("service already started, not retrying")
 	}
 
-	m.state.Lock()
 	request, err := TaskServiceRequest(task)
+	if err != nil {
+		m.state.Unlock()
+		return err
+	}
+
+	// If this task is tracking a scheduled occurrence (see
+	// newScheduledStartTask), decide whether it should actually proceed, and
+	// queue up the following occurrence. Preparation is safe to repeat, so it
+	// doesn't record anything that would prevent a retry.
+	occurrence, skip, err := m.prepareScheduledStart(task)
 	m.state.Unlock()
 	if err != nil {
 		return err
 	}
+	if skip {
+		return nil
+	}
+	if occurrence != nil {
+		scheduledStartPrepared()
+	}
 
+	// Check the start against the current plan, taking the config and
+	// workload to start the service with. The service keeps its own copy of
+	// the config, so a plan update after this point applies to the next start.
+	// A scheduled occurrence is checked again here, as the plan may have
+	// changed since prepareScheduledStart.
 	currentPlan := m.getPlan()
 	config, ok := currentPlan.Services[request.Name]
+	if occurrence != nil {
+		if reason := staleScheduledStartReason(config, occurrence); reason != "" {
+			addTaskLog(task, reason)
+			return nil
+		}
+	}
 	if !ok {
 		return fmt.Errorf("cannot find service %q in plan", request.Name)
 	}
@@ -143,21 +183,26 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 		}
 	}
 
+	// Record the start attempt durably (the state is checkpointed on unlock)
+	// before the process is spawned.
+	m.state.Lock()
+	task.Set(startedAttr, true)
+	m.state.Unlock()
+
 	// Create the service object (or reuse the existing one by name).
 	service, taskLog := m.serviceForStart(config, workload)
-	if taskLog != "" {
-		addTaskLog(task, taskLog)
-	}
 	if service == nil {
+		if taskLog != "" {
+			addTaskLog(task, taskLog)
+		}
 		return nil
 	}
 
-	m.state.Lock()
-	task.Set("started", true)
-	m.state.Unlock()
-
 	// Start the service and transition to stateStarting.
 	err = service.start()
+	if taskLog != "" {
+		addTaskLog(task, taskLog)
+	}
 	if err != nil {
 		return err
 	}
@@ -172,7 +217,6 @@ func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
 			// and the logs are still accessible for failed services if the action is ignore.
 			return fmt.Errorf("service start attempt: %w", err)
 		}
-		// Started successfully (ran for small amount of time without exiting).
 		return nil
 	case <-tomb.Dying():
 		// User tried to abort the start, sending SIGKILL to process is about
