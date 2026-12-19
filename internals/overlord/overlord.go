@@ -255,6 +255,9 @@ func New(opts *Options) (*Overlord, error) {
 	// Tell check manager about plan updates.
 	o.planMgr.AddChangeListener(o.checkMgr.PlanChanged)
 
+	// Let the service manager wait for checks that services latch on.
+	o.serviceMgr.SetCheckWaiter(o.checkMgr.WaitForSuccess)
+
 	// Tell log manager about plan updates.
 	o.planMgr.AddChangeListener(o.logMgr.PlanChanged)
 
@@ -700,6 +703,7 @@ func FakeWithState(handleRestart func(restart.RestartType)) *Overlord {
 	o.stateEng = NewStateEngine(s)
 	o.runner = state.NewTaskRunner(s)
 	o.serviceMgr, _ = servstate.NewManager(s, o.runner, nil, nil, nil)
+	o.stateEng.AddManager(o.serviceMgr)
 	return o
 }
 

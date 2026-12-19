@@ -1,6 +1,7 @@
 package servstate
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math/rand"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gopkg.in/tomb.v2"
 
 	"github.com/canonical/pebble/internals/metrics"
 	"github.com/canonical/pebble/internals/overlord/restart"
@@ -37,6 +40,26 @@ type ServiceManager struct {
 	rand     *rand.Rand
 
 	logMgr LogManager
+
+	checkWaiter CheckWaiter
+
+	// stopped is set by Stop. Once set, no new services may be created
+	// and no new latch waits may be started.
+	stopped bool
+
+	tomb *tomb.Tomb
+}
+
+// CheckWaiter blocks until a run of the named latch check succeeds
+// (returning nil) or its ctx is canceled (returning `ctx.Err()`). A
+// check missing from the plan counts as succeeded. It should not be
+// called while the services lock is held.
+type CheckWaiter func(ctx context.Context, name string) error
+
+// SetCheckWaiter sets the function used to wait for latch checks to
+// succeed. It must be called before any services are started.
+func (m *ServiceManager) SetCheckWaiter(f CheckWaiter) {
+	m.checkWaiter = f
 }
 
 type LogManager interface {
@@ -55,10 +78,16 @@ func NewManager(s *state.State, runner *state.TaskRunner, serviceOutput io.Write
 		restarter:     restarter,
 		rand:          rand.New(rand.NewSource(time.Now().UnixNano())),
 		logMgr:        logMgr,
+		tomb:          &tomb.Tomb{},
 	}
 
 	runner.AddHandler("start", manager.doStart, nil)
 	runner.AddHandler("stop", manager.doStop, nil)
+
+	manager.tomb.Go(func() error {
+		<-manager.tomb.Dying()
+		return nil
+	})
 
 	return manager, nil
 }
@@ -91,17 +120,36 @@ func (m *ServiceManager) Ensure() error {
 	return nil
 }
 
-// Stop implements overlord.StateStopper and closes all service ring buffers
-// during daemon shutdown.
+// removeService closes the service's log buffer and removes the
+// service's data. The caller must hold the services lock.
+func (m *ServiceManager) removeService(name string) {
+	s := m.services[name]
+	if s == nil {
+		return
+	}
+	if s.logs != nil {
+		_ = s.logs.Close()
+	}
+	s.tomb.Kill(nil)
+	delete(m.services, name)
+}
+
+// Stop implements overlord.StateStopper, closing all service ring buffers
+// and canceling and waiting for any in-flight latch check waits during
+// daemon shutdown.
 func (m *ServiceManager) Stop() {
 	m.servicesLock.Lock()
-	defer m.servicesLock.Unlock()
 
+	m.stopped = true
+	m.tomb.Kill(nil)
 	for _, s := range m.services {
 		if s.logs != nil {
 			_ = s.logs.Close()
 		}
 	}
+
+	m.servicesLock.Unlock()
+	_ = m.tomb.Wait()
 }
 
 type ServiceInfo struct {
@@ -110,6 +158,7 @@ type ServiceInfo struct {
 	Current      ServiceStatus
 	CurrentSince time.Time
 	Outdated     bool
+	Latching     bool
 }
 
 type ServiceStartup string
@@ -166,6 +215,7 @@ func (m *ServiceManager) Services(names []string) ([]*ServiceInfo, error) {
 		if s, ok := m.services[name]; ok {
 			info.Current = stateToStatus(s.state)
 			info.CurrentSince = s.currentSince
+			info.Latching = s.state == stateLatching
 
 			var workload *workloads.Workload
 			if ws != nil {
@@ -193,7 +243,7 @@ func (m *ServiceManager) StopTimeout() time.Duration {
 			continue
 		}
 		switch service.state {
-		case stateStarting, stateRunning, stateTerminating:
+		case stateStarting, stateLatching, stateRunning, stateTerminating:
 			if service.killDelay() > maxDuration {
 				maxDuration = service.killDelay()
 			}
@@ -207,7 +257,7 @@ func (m *ServiceManager) StopTimeout() time.Duration {
 
 func stateToStatus(state serviceState) ServiceStatus {
 	switch state {
-	case stateStarting, stateRunning:
+	case stateStarting, stateLatching, stateRunning:
 		return StatusActive
 	case stateTerminating, stateKilling, stateStopped:
 		return StatusInactive
@@ -364,7 +414,7 @@ func (m *ServiceManager) SendSignal(services []string, signal string) error {
 	return nil
 }
 
-// CheckFailed response to a health check failure. If the given check name is
+// CheckFailed responds to a health check failure. If the given check name is
 // in the on-check-failure map for a service, tell the service to perform the
 // configured action (for example, "restart").
 func (m *ServiceManager) CheckFailed(name string) {
@@ -402,10 +452,12 @@ func (m *ServiceManager) WriteMetrics(writer metrics.Writer) error {
 }
 
 // Prune cleans up the in-memory serviceData:
-//   - It removes the serviceData if a service is inactive and its currentSince is older than pruneWait.
-//   - If the number of inactive serviceData entries is still more than maxServiceData, remove inactive services'
-//     serviceData even if they are not older than pruneWait. Inactive services are sorted by currentSince,
-//     and remove the older ones first.
+//   - It removes the serviceData if a service is stopped and its
+//     currentSince is older than pruneWait.
+//   - If the number of stopped serviceData entries is still more than
+//     maxServiceData, remove stopped services' serviceData even if they
+//     are not older than pruneWait. Stopped services are sorted by
+//     currentSince, and remove the older ones first.
 func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	m.servicesLock.Lock()
 	defer m.servicesLock.Unlock()
@@ -413,24 +465,24 @@ func (m *ServiceManager) Prune(pruneWait time.Duration, maxServiceData int) {
 	now := timeNow()
 	pruneLimit := now.Add(-pruneWait)
 	for name, s := range m.services {
-		if stateToStatus(s.state) == StatusInactive && s.currentSince.Before(pruneLimit) {
-			delete(m.services, name)
+		if s.state == stateStopped && s.currentSince.Before(pruneLimit) {
+			m.removeService(name)
 		}
 	}
 
 	if len(m.services) > maxServiceData {
-		var inactive []*serviceData
+		var stopped []*serviceData
 		for _, s := range m.services {
-			if stateToStatus(s.state) == StatusInactive {
-				inactive = append(inactive, s)
+			if s.state == stateStopped {
+				stopped = append(stopped, s)
 			}
 		}
-		slices.SortFunc(inactive, func(a *serviceData, b *serviceData) int {
+		slices.SortFunc(stopped, func(a *serviceData, b *serviceData) int {
 			return a.currentSince.Compare(b.currentSince)
 		})
-		excess := max(len(inactive)-maxServiceData, 0)
+		excess := max(len(stopped)-maxServiceData, 0)
 		for i := range excess {
-			delete(m.services, inactive[i].config.Name)
+			m.removeService(stopped[i].config.Name)
 		}
 	}
 }
@@ -466,7 +518,7 @@ func servicesToStop(m *ServiceManager) ([][]string, error) {
 		var notStopped []string
 		for _, name := range services {
 			s := m.services[name]
-			if s != nil && (s.state == stateStarting || s.state == stateRunning || s.state == stateBackoff) {
+			if s != nil && (s.state == stateStarting || s.state == stateLatching || s.state == stateRunning || s.state == stateBackoff) {
 				notStopped = append(notStopped, name)
 			}
 		}

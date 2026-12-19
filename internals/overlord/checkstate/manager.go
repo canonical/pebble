@@ -16,11 +16,13 @@ package checkstate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/tomb.v2"
 
@@ -253,8 +255,9 @@ func checkType(config *plan.Check) string {
 }
 
 // newChecker creates a new checker of the configured type. Assumes
-// mergeServiceContext has already been called.
-func newChecker(config *plan.Check) checker {
+// mergeServiceContext has already been called. It is a variable so that
+// tests can replace it.
+var newChecker = func(config *plan.Check) checker {
 	switch {
 	case config.HTTP != nil:
 		return &httpChecker{
@@ -683,6 +686,48 @@ func (m *CheckManager) RefreshCheck(ctx context.Context, check *plan.Check) (*Ch
 		return getCheckInfo(), nil
 	case <-ctx.Done():
 		return getCheckInfo(), ctx.Err()
+	}
+}
+
+// WaitForSuccess runs the named check immediately, and then once per
+// check period, until a run succeeds or ctx is canceled. It returns nil
+// on success, or ctx.Err() if the context was canceled. The check is
+// run outside of any perform-check or recover-check change, so latching
+// check runs do not change the check's status, success/failure counts,
+// and do not call failure actions. The check's configuration is read
+// from the plan before each run, so plan updates take effect on the
+// next run.
+func (m *CheckManager) WaitForSuccess(ctx context.Context, name string) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		currentPlan := m.planMgr.Plan()
+		checkConfig, ok := currentPlan.Checks[name]
+		// This should only happen if a latch check is removed from the
+		// plan before having succeeded (treat as successful as no
+		// longer required).
+		if !ok {
+			return nil
+		}
+		chk := newChecker(mergeServiceContext(currentPlan, checkConfig))
+		err := runCheck(ctx, chk, checkConfig.Timeout.Value)
+		if err == nil {
+			return nil
+		}
+
+		// Don't log cancellation errors caused by canceling
+		// the outer latch context.
+		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		logger.Noticef("Check %q failed while waiting for success: %s", name, errorDetails(err))
+
+		select {
+		case <-time.After(checkConfig.Period.Value):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
