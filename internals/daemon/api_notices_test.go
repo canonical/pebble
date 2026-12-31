@@ -555,6 +555,10 @@ func (s *apiSuite) TestNoticesInvalidTimeout(c *C) {
 	s.testNoticesBadRequest(c, "timeout=foo", "invalid timeout.*")
 }
 
+func (s *apiSuite) TestNoticesNegativeTimeout(c *C) {
+	s.testNoticesBadRequest(c, "timeout=-1s", "invalid timeout: duration must not be negative.*")
+}
+
 func (s *apiSuite) testNoticesBadRequest(c *C, query, errorMatch string) {
 	s.daemon(c)
 
@@ -730,6 +734,11 @@ func (s *apiSuite) TestAddNoticeDataTooLarge(c *C) {
 func (s *apiSuite) TestAddNoticeInvalidRepeatAfter(c *C) {
 	s.testAddNoticeBadRequest(c, `{"action": "add", "type": "custom", "key": "a.b/1", "repeat-after": "bad"}`,
 		"invalid repeat-after.*")
+}
+
+func (s *apiSuite) TestAddNoticeNegativeRepeatAfter(c *C) {
+	s.testAddNoticeBadRequest(c, `{"action": "add", "type": "custom", "key": "a.b/1", "repeat-after": "-1h"}`,
+		"invalid repeat-after: duration must not be negative.*")
 }
 
 func (s *apiSuite) testAddNoticeBadRequest(c *C, body, errorMatch string) {

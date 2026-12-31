@@ -388,6 +388,15 @@ func (s *apiSuite) TestWaitChangeInvalidTimeout(c *check.C) {
 	c.Check(result.Message, check.Matches, "invalid timeout.*")
 }
 
+func (s *apiSuite) TestWaitChangeNegativeTimeout(c *check.C) {
+	rec, rsp, _ := s.testWaitChange(context.Background(), c, "?timeout=-1s", nil)
+	c.Check(rec.Code, check.Equals, 400)
+	c.Check(rsp.Status, check.Equals, 400)
+	c.Check(rsp.Type, check.Equals, ResponseTypeError)
+	result := rsp.Result.(*errorResult)
+	c.Check(result.Message, check.Matches, "invalid timeout: duration must not be negative.*")
+}
+
 func (s *apiSuite) TestWaitChangeSuccess(c *check.C) {
 	rec, rsp, changeID := s.testWaitChange(context.Background(), c, "", func(st *state.State, change *state.Change) {
 		// Mark change ready after a short interval
