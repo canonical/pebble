@@ -96,20 +96,26 @@ const (
 
 // serviceData holds the state and other data for a service under our control.
 type serviceData struct {
-	manager      *ServiceManager
-	state        serviceState
-	config       *plan.Service
-	workload     *workloads.Workload
-	logs         *servicelog.RingBuffer
-	started      chan error
-	stopped      chan error
-	cmd          *exec.Cmd
-	backoffNum   int
-	backoffTime  time.Duration
-	resetTimer   *time.Timer
-	restarting   bool
-	currentSince time.Time
-	startCount   atomic.Int64
+	manager     *ServiceManager
+	state       serviceState
+	config      *plan.Service
+	workload    *workloads.Workload
+	logs        *servicelog.RingBuffer
+	started     chan error
+	stopped     chan error
+	cmd         *exec.Cmd
+	backoffNum  int
+	backoffTime time.Duration
+	resetTimer  *time.Timer
+	// terminationTimer tracks the pending kill-delay (SIGTERM -> SIGKILL) or
+	// fail-delay (SIGKILL -> give up) timer so it can be cancelled if the
+	// service exits (or is restarted) before it fires. Without this, a stale
+	// timer from a previous stop can fire during a later run of the service
+	// and send it an unexpected signal or report it as failed to stop.
+	terminationTimer *time.Timer
+	restarting       bool
+	currentSince     time.Time
+	startCount       atomic.Int64
 }
 
 func (m *ServiceManager) doStart(task *state.Task, tomb *tomb.Tomb) error {
@@ -544,6 +550,10 @@ func (s *serviceData) exited(exitCode int) error {
 	if s.resetTimer != nil {
 		s.resetTimer.Stop()
 	}
+	if s.terminationTimer != nil {
+		s.terminationTimer.Stop()
+		s.terminationTimer = nil
+	}
 
 	switch s.state {
 	case stateStarting:
@@ -733,7 +743,7 @@ func (s *serviceData) stop() error {
 			logger.Noticef("Cannot send SIGTERM to process: %v", err)
 		}
 		s.transition(stateTerminating)
-		time.AfterFunc(s.killDelay(), func() { logError(s.terminateTimeElapsed()) })
+		s.terminationTimer = time.AfterFunc(s.killDelay(), func() { logError(s.terminateTimeElapsed()) })
 
 	case stateBackoff:
 		logger.Noticef("Service %q stopped while waiting for backoff", s.config.Name)
@@ -783,7 +793,7 @@ func (s *serviceData) terminateTimeElapsed() error {
 		}
 
 		s.transitionRestarting(stateKilling, s.restarting)
-		time.AfterFunc(failDelay, func() { logError(s.killTimeElapsed()) })
+		s.terminationTimer = time.AfterFunc(failDelay, func() { logError(s.killTimeElapsed()) })
 
 	default:
 		// Ignore if timer elapsed in any other state.
@@ -864,7 +874,7 @@ func (s *serviceData) checkFailed(action plan.ServiceAction) {
 					logger.Noticef("Cannot send SIGTERM to process: %v", err)
 				}
 				s.transitionRestarting(stateTerminating, true)
-				time.AfterFunc(s.killDelay(), func() { logError(s.terminateTimeElapsed()) })
+				s.terminationTimer = time.AfterFunc(s.killDelay(), func() { logError(s.terminateTimeElapsed()) })
 			case stateBackoff:
 				logger.Noticef("Service %q %s action is %q, waiting for current backoff",
 					s.config.Name, onType, action)

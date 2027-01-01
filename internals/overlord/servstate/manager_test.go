@@ -390,6 +390,63 @@ services:
 	})
 }
 
+// TestKillDelayStaleTimerAfterRestart ensures a kill-delay timer left over
+// from a previous stop doesn't fire against a later run of the same service.
+// Regression test for https://github.com/canonical/pebble/issues/1187.
+func (s *S) TestKillDelayStaleTimerAfterRestart(c *C) {
+	s.newServiceManager(c)
+	s.planAddLayer(c, testPlanLayer)
+	s.planAddLayer(c, `
+services:
+    test11:
+        override: merge
+        command: /bin/bash -c "trap 'sleep 0.6' SIGTERM; sleep 20;"
+        kill-delay: 1s
+`)
+	s.planChanged(c)
+
+	_, _, err := s.manager.Replan()
+	c.Assert(err, IsNil)
+
+	// First run: stop it and let it exit gracefully within the trap's sleep,
+	// well before its kill-delay (1s) elapses. This leaves a stale kill-delay
+	// timer pending that, without the fix, fires 1s after this SIGTERM.
+	s.startServices(c, [][]string{{"test11"}})
+	s.waitUntilService(c, "test11", func(service *servstate.ServiceInfo) bool {
+		return service.Current == servstate.StatusActive
+	})
+	chg := s.stopServices(c, [][]string{{"test11"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+	s.waitUntilService(c, "test11", func(service *servstate.ServiceInfo) bool {
+		return service.Current == servstate.StatusInactive
+	})
+
+	// Second run: start again and stop well before the stale timer from the
+	// first stop would fire. If the stale timer isn't cancelled, it will send
+	// a premature SIGKILL to this run, well before its own trap's grace period
+	// (600ms) elapses.
+	s.startServices(c, [][]string{{"test11"}})
+	s.waitUntilService(c, "test11", func(service *servstate.ServiceInfo) bool {
+		return service.Current == servstate.StatusActive
+	})
+	startTime := time.Now()
+	chg = s.stopServices(c, [][]string{{"test11"}})
+	s.st.Lock()
+	c.Check(chg.Status(), Equals, state.DoneStatus, Commentf("Error: %v", chg.Err()))
+	s.st.Unlock()
+	s.waitUntilService(c, "test11", func(service *servstate.ServiceInfo) bool {
+		if service.Current == servstate.StatusInactive {
+			// Exited gracefully via the trap's sleep, not killed early by a
+			// stale timer from the previous run's stop.
+			c.Assert(time.Since(startTime) > 500*time.Millisecond, Equals, true)
+			return true
+		}
+		return false
+	})
+}
+
 func (s *S) TestReplanServices(c *C) {
 	s.newServiceManager(c)
 	s.planAddLayer(c, testPlanLayer)
